@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Workers">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="38%" r="75%">
+      <stop offset="0" stop-color="#0f1a17"/>
+      <stop offset="1" stop-color="#060a0d"/>
+    </radialGradient>
+    <filter id="glow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="4" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <pattern id="scan" width="4" height="4" patternUnits="userSpaceOnUse">
+      <rect width="4" height="1" fill="#000" opacity=".35"/>
+    </pattern>
+  </defs>
+  <rect width="256" height="256" fill="url(#bg)"/>
+  <!-- a runtime box: a prompt that runs code, and a tick mark for the cron -->
+  <g fill="none" stroke-linejoin="miter" stroke-linecap="square" filter="url(#glow)">
+    <path d="M40 52 H216 V204 H40 Z" stroke="#50ffa8" stroke-width="8"/>
+    <path d="M40 84 H216" stroke="#28b870" stroke-width="6"/>
+    <path d="M76 116 L112 144 L76 172" stroke="#ffc04d" stroke-width="10"/>
+    <path d="M128 172 H180" stroke="#50ffa8" stroke-width="10"/>
+  </g>
+  <g fill="#28b870" filter="url(#glow)">
+    <rect x="56" y="64" width="8" height="8"/>
+    <rect x="72" y="64" width="8" height="8"/>
+    <rect x="88" y="64" width="8" height="8"/>
+  </g>
+  <rect width="256" height="256" fill="url(#scan)"/>
+</svg>
