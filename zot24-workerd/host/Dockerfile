@@ -18,7 +18,9 @@ RUN apt-get update \
 
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev --no-audit --no-fund \
+# --ignore-scripts: workerd's postinstall only runs the binary to check it,
+# which would run the arm64 binary under emulation in the amd64 builder.
+RUN npm ci --omit=dev --no-audit --no-fund --ignore-scripts \
     && npm cache clean --force \
     && node --input-type=module -e "import w from 'workerd'; import fs from 'node:fs'; fs.accessSync(w.default, fs.constants.X_OK); console.log('workerd', w.version)"
 
