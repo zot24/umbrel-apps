@@ -15,7 +15,7 @@ services:
     # Digest is written by .github/workflows/build-workerd.yml after the image
     # is pushed. Umbrel rejects an unpinned image, so the app installs only
     # once that commit is on main.
-    image: ghcr.io/zot24/workerd-umbrel:0.1.0
+    image: ghcr.io/zot24/workerd-umbrel:0.1.0@sha256:a6ee9cad60078d55cb778fc9d5655857f9e71956c98291c4c785cae6df567706
     restart: on-failure
     init: true
     stop_grace_period: 30s
