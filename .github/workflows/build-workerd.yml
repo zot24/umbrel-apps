@@ -1,0 +1,107 @@
+name: "Build: Workers"
+
+# Builds ghcr.io/zot24/workerd-umbrel for linux/amd64 and linux/arm64, then
+# pins its digest into zot24-workerd/docker-compose.yml.
+#
+# Pull requests run the unit tests (with the end-to-end test against the
+# real workerd binary) and build the image without pushing it.
+# The package must be public: an Umbrel pulls it unauthenticated.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'zot24-workerd/host/**'
+      - 'zot24-workerd/umbrel-app.yml'
+      - '.github/workflows/build-workerd.yml'
+  pull_request:
+    paths:
+      - 'zot24-workerd/**'
+      - '.github/workflows/build-workerd.yml'
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Unit and end-to-end tests
+        working-directory: zot24-workerd/host
+        run: |
+          npm ci --no-audit --no-fund
+          node --test test/*.test.mjs
+      - name: Deploy command parses
+        run: node --check zot24-workerd/workerd-deploy.mjs
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    env:
+      PUBLISH: ${{ github.event_name != 'pull_request' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Determine version
+        id: version
+        run: |
+          VERSION=$(grep -E '^version: ' zot24-workerd/umbrel-app.yml | sed -E 's/^version: *"([^"]+)".*/\1/')
+          if [ -z "$VERSION" ]; then
+            echo "::error::Could not determine version"
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        if: env.PUBLISH == 'true'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: zot24-workerd/host
+          file: zot24-workerd/host/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: ${{ env.PUBLISH == 'true' }}
+          tags: |
+            ghcr.io/zot24/workerd-umbrel:${{ steps.version.outputs.version }}
+            ghcr.io/zot24/workerd-umbrel:latest
+          cache-from: type=gha,scope=workerd-umbrel
+          cache-to: ${{ env.PUBLISH == 'true' && 'type=gha,mode=max,scope=workerd-umbrel' || '' }}
+
+      - name: Make the GHCR package public
+        if: env.PUBLISH == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh api --method PATCH -H "Accept: application/vnd.github+json" /user/packages/container/workerd-umbrel -f visibility=public >/dev/null \
+            || echo "::warning::Could not set workerd-umbrel public. Umbrel pulls will 401 until the package is public."
+
+      - name: Pin the image digest
+        if: env.PUBLISH == 'true'
+        run: |
+          VERSION="${{ steps.version.outputs.version }}"
+          DIGEST=$(docker buildx imagetools inspect "ghcr.io/zot24/workerd-umbrel:${VERSION}" --format '{{ .Manifest.Digest }}')
+          [ -n "$DIGEST" ] || { echo "::error::No manifest digest"; exit 1; }
+          sed -i "s|image: ghcr.io/zot24/workerd-umbrel:.*|image: ghcr.io/zot24/workerd-umbrel:${VERSION}@${DIGEST}|" zot24-workerd/docker-compose.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add zot24-workerd/docker-compose.yml
+          git diff --cached --quiet || git commit -m "chore: pin workerd-umbrel image to ${VERSION}"
+          for i in 1 2 3; do
+            git pull --rebase origin main && git push && exit 0
+            sleep 2
+          done
+          echo "::error::Failed to push the digest pin"
+          exit 1
