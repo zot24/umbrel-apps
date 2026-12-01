@@ -99,9 +99,9 @@ RUN set -eux; \
 
 # moshi-hook: Easy Pair QR + agent-hook daemon. Pinned tarball + sha256,
 # same pattern as herdr-core/ttyd. Linux arch names match cdn.getmoshi.app.
-ARG MOSHI_HOOK_VERSION=0.4.62
-ARG MOSHI_HOOK_SHA256_X86_64=06e81d91275c5cc215cda9db76f78b3c313c40d8669e910a11698fea9d841cd8
-ARG MOSHI_HOOK_SHA256_AARCH64=d894e415c5e287cb36ec713008be7efadde63c8a72efab0f7dee3b5c53f27ba9
+ARG MOSHI_HOOK_VERSION=0.4.69
+ARG MOSHI_HOOK_SHA256_X86_64=35420cdddb421950861389115bd6c10ec6e34705d435860fe3fd2af12a3cf523
+ARG MOSHI_HOOK_SHA256_AARCH64=8acd4bde9cbb5d91b968c8648dd861b2a197b8646156dd111441bf01e0e26de9
 ARG TARGETARCH
 RUN set -eux; \
     case "$TARGETARCH" in \

@@ -94,14 +94,6 @@ umask 077
 } > "$dir/siblings.env"
 EOF
 
-# Optional agent/platform CLI bootstrap onto the persistent volume.
-# Set HERDR_BOOTSTRAP_AGENTS=1 in /data/.env to install Claude, Codex, Grok,
-# Kimi, Pi, Vercel, Supabase (see bootstrap-agents.sh / HERDR_BOOTSTRAP_TOOLS).
-if [ "${HERDR_BOOTSTRAP_AGENTS:-0}" = "1" ]; then
-    gosu "$RUN_USER" bash /usr/local/lib/herdr-umbrel/bootstrap-agents.sh || \
-        echo "[entrypoint] bootstrap-agents failed (non-fatal)" >&2
-fi
-
 # herdr-core (hc), the runtime: the Herdr desktop and phone apps add this box
 # as an SSH machine (port 7683) and run that machine's terminals and agents in
 # this core; Moshi lists them through moshi-hook; the web terminal opens its
@@ -236,5 +228,21 @@ gosu "$RUN_USER" ttyd \
     --writable \
     --base-path /t \
     /usr/local/lib/herdr-umbrel/attach-shell.sh &
+
+# Optional agent/platform CLI bootstrap onto the persistent volume.
+# Set HERDR_BOOTSTRAP_AGENTS=1 in /data/.env to install Claude, Codex, Grok,
+# Kimi, Pi, Vercel, Supabase (see bootstrap-agents.sh / HERDR_BOOTSTRAP_TOOLS).
+# Runs in the background, after sshd, herdr-core and ttyd are up: it upgrades
+# seven CLIs over npm and curl, which takes minutes (longer on a slow
+# network), and run in the foreground it kept every port closed until it
+# finished, so the app looked dead after each update or restart. Agents that
+# are already installed keep working while it runs; an upgraded one is picked
+# up by the next process that starts it.
+if [ "${HERDR_BOOTSTRAP_AGENTS:-0}" = "1" ]; then
+    (
+        gosu "$RUN_USER" bash /usr/local/lib/herdr-umbrel/bootstrap-agents.sh || \
+            echo "[entrypoint] bootstrap-agents failed (non-fatal)" >&2
+    ) &
+fi
 
 exec gosu "$RUN_USER" node /usr/local/lib/herdr-umbrel/web-gate.mjs

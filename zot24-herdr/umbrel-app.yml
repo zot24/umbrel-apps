@@ -3,7 +3,7 @@ id: zot24-herdr
 name: Herdr
 icon: https://raw.githubusercontent.com/zot24/umbrel-apps-gallery/main/zot24-herdr/icon.svg
 category: developer
-version: "0.11.1"
+version: "0.11.2"
 tagline: Always-on herdr-core machine for the Herdr desktop and phone apps
 description: >-
   Herdr runs AI coding agents (Claude Code, Codex, Grok, Kimi, and more) in
@@ -103,6 +103,13 @@ description: >-
   - herdr-core is free software (Apache-2.0):
     https://github.com/herdrdev — https://herdr.dev
 releaseNotes: >-
+  0.11.2: the app is reachable right after an update or restart. The
+  agent CLI upgrade (Claude, Codex, Grok, Kimi, Pi, Vercel, Supabase) now
+  runs in the background instead of holding SSH and the web terminal
+  closed until it finished. Ships herdr-core 0.1.22 and moshi-hook 0.4.69
+  (0.11.1's image build failed, so 0.11.1 still ran the 0.11.0 image).
+
+
   0.11.1: image pins refreshed (herdr-core 0.1.22; see cli-versions.json). Image pins refreshed by zot24-herdr/ci/update-deps.sh.
 
 

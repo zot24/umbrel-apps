@@ -1,8 +1,8 @@
 {
-  "checked_at": "2026-11-23T12:19:00Z",
+  "checked_at": "2026-12-01T03:35:49Z",
   "image_pins": {
     "herdr-core": {
-      "current": "0.1.21",
+      "current": "0.1.22",
       "latest_stable": "0.1.22"
     },
     "ttyd": {
@@ -10,14 +10,14 @@
       "latest_stable": "1.7.7"
     },
     "moshi-hook": {
-      "current": "0.4.62",
-      "latest_stable": "0.4.62"
+      "current": "0.4.69",
+      "latest_stable": "0.4.69"
     }
   },
   "volume_clis_latest": {
-    "claude-code": "2.1.330",
-    "vercel": "66.6.0",
-    "supabase": "3.3.0",
+    "claude-code": "2.1.333",
+    "vercel": "68.0.0",
+    "supabase": "3.4.0",
     "grok": "install.sh (unpinned)",
     "kimi": "install.sh (unpinned)",
     "gh": "apt (image rebuild)"
