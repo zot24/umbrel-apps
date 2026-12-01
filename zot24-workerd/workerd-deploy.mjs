@@ -21,9 +21,10 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } 
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
+// Thrown, not exited, so the build folder is removed on the way out.
+class Failure extends Error {}
 const fail = (msg) => {
-  process.stderr.write(`workerd-deploy: ${msg}\n`);
-  process.exit(1);
+  throw new Failure(msg);
 };
 
 function settings() {
@@ -141,29 +142,39 @@ async function readStdin() {
   return Buffer.concat(chunks).toString('utf8').replace(/\r?\n$/, '');
 }
 
-const [cmd, ...rest] = process.argv.slice(2);
-if (cmd === 'deploy') {
-  await deploy(rest);
-} else if (cmd === 'secret' && (rest[0] === 'put' || rest[0] === 'delete') && rest.length === 3) {
-  const [action, worker, name] = rest;
-  if (action === 'put') {
-    const value = await readStdin();
-    if (!value) fail('the secret is empty');
-    const r = await call('PUT', `/workers/${encodeURIComponent(worker)}/secrets/${encodeURIComponent(name)}`, { value });
-    console.log(`Secret ${name} set for ${worker}${r.restarted ? '; the Worker restarted' : ''}`);
+async function main(cmd, rest) {
+  if (cmd === 'deploy') {
+    await deploy(rest);
+  } else if (cmd === 'secret' && (rest[0] === 'put' || rest[0] === 'delete') && rest.length === 3) {
+    const [action, worker, name] = rest;
+    if (action === 'put') {
+      const value = await readStdin();
+      if (!value) fail('the secret is empty');
+      const r = await call('PUT', `/workers/${encodeURIComponent(worker)}/secrets/${encodeURIComponent(name)}`, { value });
+      console.log(`Secret ${name} set for ${worker}${r.restarted ? '; the Worker restarted' : ''}`);
+    } else {
+      const r = await call('DELETE', `/workers/${encodeURIComponent(worker)}/secrets/${encodeURIComponent(name)}`);
+      console.log(`Secret ${name} deleted from ${worker}${r.restarted ? '; the Worker restarted' : ''}`);
+    }
+  } else if (cmd === 'list') {
+    const { workers } = await call('GET', '/workers');
+    for (const w of workers) console.log(`${w.name}\t${w.status}\t${w.hostnames.join(',') || '-'}\t${w.crons.join(',') || '-'}\tsecrets: ${w.secrets.join(',') || '-'}`);
+    if (workers.length === 0) console.log('No Workers deployed.');
+  } else if (cmd === 'delete' && rest.length >= 1) {
+    const opts = flags(rest, ['purge']);
+    const r = await call('DELETE', `/workers/${encodeURIComponent(opts._[0])}${opts.purge ? '?purge=1' : ''}`);
+    console.log(`Deleted ${r.deleted}${r.storageKept ? '; its Durable Object storage is kept for a redeploy' : ' and its storage'}`);
   } else {
-    const r = await call('DELETE', `/workers/${encodeURIComponent(worker)}/secrets/${encodeURIComponent(name)}`);
-    console.log(`Secret ${name} deleted from ${worker}${r.restarted ? '; the Worker restarted' : ''}`);
+    process.stderr.write(readFileSync(new URL(import.meta.url), 'utf8').split('\n').slice(1, 20).map((l) => l.replace(/^\/\/ ?/, '')).join('\n') + '\n');
+    process.exitCode = cmd ? 1 : 0;
   }
-} else if (cmd === 'list') {
-  const { workers } = await call('GET', '/workers');
-  for (const w of workers) console.log(`${w.name}\t${w.status}\t${w.hostnames.join(',') || '-'}\t${w.crons.join(',') || '-'}\tsecrets: ${w.secrets.join(',') || '-'}`);
-  if (workers.length === 0) console.log('No Workers deployed.');
-} else if (cmd === 'delete' && rest.length >= 1) {
-  const opts = flags(rest, ['purge']);
-  const r = await call('DELETE', `/workers/${encodeURIComponent(opts._[0])}${opts.purge ? '?purge=1' : ''}`);
-  console.log(`Deleted ${r.deleted}${r.storageKept ? '; its Durable Object storage is kept for a redeploy' : ' and its storage'}`);
-} else {
-  process.stderr.write(readFileSync(new URL(import.meta.url), 'utf8').split('\n').slice(1, 20).map((l) => l.replace(/^\/\/ ?/, '')).join('\n') + '\n');
-  process.exit(cmd ? 1 : 0);
+}
+
+const [cmd, ...rest] = process.argv.slice(2);
+try {
+  await main(cmd, rest);
+} catch (e) {
+  if (!(e instanceof Failure)) throw e;
+  process.stderr.write(`workerd-deploy: ${e.message}\n`);
+  process.exitCode = 1;
 }
