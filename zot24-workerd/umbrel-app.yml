@@ -1,0 +1,52 @@
+manifestVersion: 1.1
+id: zot24-workerd
+name: Workers
+icon: https://raw.githubusercontent.com/zot24/umbrel-apps-gallery/main/zot24-workerd/icon.svg
+category: developer
+version: "0.1.0"
+tagline: Run your own Cloudflare Workers on your Umbrel, from the same code and wrangler.toml
+description: >-
+  Runs Cloudflare Workers on your Umbrel with workerd, Cloudflare's
+  open-source Workers runtime. The same Worker code and wrangler.toml deploy
+  to Cloudflare or to this app. Requests leave from your home connection, so
+  a Worker can call services that refuse Cloudflare's network.
+
+
+  Deploy from your computer with the workerd-deploy.mjs command in this app's
+  folder. It builds the Worker with wrangler deploy --dry-run and uploads it
+  with the deploy token shown on the app's page.
+
+
+  Supported: ES module Workers (JavaScript, TypeScript and Rust/Wasm built by
+  wrangler), Durable Objects with SQLite or key-value storage, cron triggers
+  in Cloudflare's dialect, vars, secrets, and compatibility dates and flags
+  up to the bundled workerd. Not yet: KV, R2, D1, Queues, service bindings,
+  static assets and the other bindings. A Worker that needs one is refused at
+  deploy time.
+
+
+  Each Worker answers on port 8791 by hostname, which is what the Cloudflare
+  Tunnel app sends (point a public hostname at
+  http://zot24-workerd_workerd_1:8791), and at /w/<name>/ for use without DNS.
+  Durable Object data stays in the app's data folder across restarts and
+  updates.
+
+
+  This runs your own code. workerd is not a hardened sandbox: do not deploy
+  code you do not trust.
+releaseNotes: >-
+  First release. workerd 1.20261127.1.
+developer: zot24
+website: https://github.com/zot24/umbrel-apps
+dependencies: []
+repo: https://github.com/zot24/umbrel-apps
+support: https://github.com/zot24/umbrel-apps/issues
+port: 8790
+gallery: []
+path: ""
+defaultUsername: ""
+defaultPassword: ""
+deterministicPassword: false
+torOnly: false
+submitter: zot24
+submission: ""

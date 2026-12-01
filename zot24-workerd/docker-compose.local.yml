@@ -1,0 +1,24 @@
+# Same app without Umbrel. Builds ./host.
+#
+#   docker compose -f docker-compose.local.yml up -d --build
+#   open http://127.0.0.1:8790          status page and deploy API
+#   curl http://127.0.0.1:8791/w/<name>/   the Workers
+#
+# Both ports are bound to loopback here. The data (Workers, secrets, Durable
+# Objects, the token) is in the workerd-data volume.
+services:
+  workerd:
+    build: ./host
+    init: true
+    stop_grace_period: 30s
+    ports:
+      - "127.0.0.1:8790:8790"
+      - "127.0.0.1:8791:8791"
+    environment:
+      WORKERS_INTERNAL_URL: http://workerd:8791
+      WORKERS_PUBLISHED_PORT: "8791"
+    volumes:
+      - workerd-data:/data
+
+volumes:
+  workerd-data:

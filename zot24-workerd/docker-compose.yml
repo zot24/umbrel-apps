@@ -1,0 +1,39 @@
+services:
+  # The tile opens the status page, which shows the deploy token, so
+  # PROXY_AUTH_ADD keeps it behind the Umbrel login. /deploy/* is let through
+  # without that login: the deploy API answers only to the token. The app
+  # also refuses every peer on its admin port except this gateway, the
+  # Umbrel host and loopback.
+  app_proxy:
+    environment:
+      APP_HOST: zot24-workerd_workerd_1
+      APP_PORT: 8790
+      PROXY_AUTH_ADD: "true"
+      PROXY_AUTH_WHITELIST: "/deploy/*"
+
+  workerd:
+    # Digest is written by .github/workflows/build-workerd.yml after the image
+    # is pushed. Umbrel rejects an unpinned image, so the app installs only
+    # once that commit is on main.
+    image: ghcr.io/zot24/workerd-umbrel:0.1.0
+    restart: on-failure
+    init: true
+    stop_grace_period: 30s
+    # The Workers themselves, by hostname or at /w/<name>/. This port serves
+    # nothing else. The Cloudflare Tunnel app reaches it on the Umbrel network
+    # as http://zot24-workerd_workerd_1:8791; it is also published for the LAN.
+    ports:
+      - "8791:8791"
+    environment:
+      APP_PROXY_HOST: zot24-workerd_app_proxy_1
+      WORKERS_INTERNAL_URL: http://zot24-workerd_workerd_1:8791
+      WORKERS_PUBLISHED_PORT: "8791"
+    # Workers, secrets, Durable Object storage and the deploy token.
+    volumes:
+      - ${APP_DATA_DIR}/data/workerd:/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8790/healthz').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s

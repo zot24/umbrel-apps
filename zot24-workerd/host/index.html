@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Workers</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600&family=Oxanium:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --phosphor: #50ffa8; --phosphor-dim: #28b870; --amber: #ffc04d; --red: #ff6060;
+  --bg: #060a0d; --surface: #0b1016; --text: #d4e0d8; --text-muted: #7a8e82;
+  --line: rgba(80, 255, 168, 0.16);
+  --display: 'Oxanium', 'Fira Code', ui-monospace, monospace;
+  --mono: 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; }
+body { background: var(--bg); color: var(--text); font: 14px/1.55 var(--mono); }
+.fx { position: fixed; inset: 0; pointer-events: none; }
+.fx.grid {
+  background-image: linear-gradient(rgba(80, 255, 168, 0.035) 1px, transparent 1px), linear-gradient(90deg, rgba(80, 255, 168, 0.035) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+.fx.scan { background: repeating-linear-gradient(to bottom, rgba(0, 0, 0, 0.22) 0 1px, transparent 1px 3px); z-index: 50; }
+.fx.vignette { background: radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, 0.65) 100%); z-index: 51; }
+main { position: relative; max-width: 1000px; margin: 0 auto; padding: 28px 16px 64px; }
+header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
+h1 { font: 700 26px var(--display); letter-spacing: 0.18em; margin: 0; color: var(--phosphor); text-shadow: 0 0 12px rgba(80, 255, 168, 0.45); }
+.sub { color: var(--text-muted); letter-spacing: 0.08em; }
+.badge { font: 600 11px var(--mono); letter-spacing: 0.16em; padding: 3px 8px; border: 1px solid currentColor; text-transform: uppercase; white-space: nowrap; }
+.ok { color: var(--phosphor); } .warn { color: var(--amber); } .bad { color: var(--red); } .muted { color: var(--text-muted); }
+.blink { animation: blink 1.1s steps(2, start) infinite; }
+@keyframes blink { to { visibility: hidden; } }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+.panel { background: var(--surface); border: 1px solid var(--line); margin-bottom: 16px; min-width: 0; }
+.panel-header { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 14px; border-bottom: 1px solid var(--line); }
+.panel-header h2 { margin: 0; font: 600 13px var(--display); letter-spacing: 0.2em; text-transform: uppercase; color: var(--phosphor-dim); overflow-wrap: anywhere; }
+.panel-body { padding: 12px 14px; }
+h3 { font: 600 11px var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--text-muted); margin: 16px 0 6px; }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; }
+dt { color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.1em; font-size: 12px; }
+dd { margin: 0; overflow-wrap: anywhere; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+td.wrap { white-space: normal; overflow-wrap: anywhere; }
+th { font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--text-muted); font-weight: 500; }
+.table-wrap { overflow-x: auto; }
+code, pre { font: 13px var(--mono); color: var(--text); }
+pre { background: var(--bg); border: 1px solid var(--line); padding: 10px 12px; margin: 8px 0 0; overflow-x: auto; white-space: pre; }
+.token { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.token code { background: var(--bg); border: 1px solid var(--line); padding: 7px 10px; flex: 1 1 260px; overflow-wrap: anywhere; min-width: 0; }
+button { background: transparent; color: var(--phosphor); border: 1px solid var(--phosphor-dim); padding: 7px 12px; font: 600 12px var(--mono); letter-spacing: 0.14em; text-transform: uppercase; cursor: pointer; }
+button::before { content: '> '; }
+button:hover { background: rgba(80, 255, 168, 0.1); box-shadow: 0 0 12px rgba(80, 255, 168, 0.25); }
+ol { margin: 6px 0 0; padding-left: 20px; } li { margin: 4px 0; }
+.empty { color: var(--text-muted); padding: 6px 0; }
+.err { border-left: 2px solid var(--red); padding: 4px 10px; margin: 6px 0; overflow-wrap: anywhere; }
+.err .when { color: var(--text-muted); font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="fx grid"></div><div class="fx scan"></div><div class="fx vignette"></div>
+<main>
+  <header>
+    <div><h1>WORKERS</h1><div class="sub" id="runtime">&nbsp;</div></div>
+    <span class="badge muted" id="badge">...</span>
+  </header>
+  <div id="workers"></div>
+  <div class="grid2">
+    <section class="panel">
+      <div class="panel-header"><h2>Deploy token</h2><span class="badge warn">secret</span></div>
+      <div class="panel-body">
+        <div class="token"><code id="token">&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;</code><button id="reveal">Show</button><button id="copy">Copy</button></div>
+        <div class="muted" id="copied" style="margin-top:6px">&nbsp;</div>
+        <h3>Deploy from your computer</h3>
+        <pre id="deploy-cmd"></pre>
+        <div class="muted" style="margin-top:6px">workerd-deploy.mjs is in this app's folder in the zot24/umbrel-apps repository. It runs wrangler deploy --dry-run and uploads the bundle.</div>
+      </div>
+    </section>
+    <section class="panel">
+      <div class="panel-header"><h2>Public address</h2><span class="badge muted">tunnel</span></div>
+      <div class="panel-body">
+        <ol>
+          <li>Deploy with <code>--hostname api.example.com</code>, or add the hostname to the Worker's <code>routes</code>.</li>
+          <li>In the Cloudflare Tunnel app, add a public hostname: <code>api.example.com</code>, service <code id="internal-url"></code>.</li>
+          <li>The tunnel sends the hostname in the Host header. This app sends the request to the Worker that has that hostname.</li>
+        </ol>
+        <h3>Without DNS</h3>
+        <div>Every Worker also answers on port <span id="port"></span> at <code>/w/&lt;name&gt;/</code>, for example <code id="lan-example"></code>.</div>
+      </div>
+    </section>
+  </div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const time = (ms) => (ms ? new Date(ms).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'medium' }) : 'never');
+const mb = (b) => (b == null ? 'n/a' : `${(b / 1048576).toFixed(0)} MB`);
+const STATUS = { running: 'ok', starting: 'warn blink', crashed: 'bad', failed: 'bad', stopped: 'muted' };
+const OUTCOME = { ok: 'ok', skipped: 'warn' };
+let state = {};
+let shown = false;
+
+function worker(w) {
+  const runs = w.runs.length
+    ? `<div class="table-wrap"><table><thead><tr><th>Scheduled</th><th>Cron</th><th>Outcome</th><th>Took</th></tr></thead><tbody>${w.runs.map((r) => `<tr><td>${time(r.scheduledTime)}</td><td>${esc(r.cron)}</td><td class="${OUTCOME[r.outcome] ?? 'bad'}">${esc(r.outcome.toUpperCase())}</td><td>${r.outcome === 'skipped' ? '' : `${(r.durationMs / 1000).toFixed(1)} s`}</td></tr>${r.error ? `<tr><td colspan="4" class="wrap muted">${esc(r.error)}</td></tr>` : ''}`).join('')}</tbody></table></div>`
+    : `<div class="empty">${w.crons.length ? 'No runs yet.' : 'This Worker has no cron triggers.'}</div>`;
+  const errors = w.errors.length
+    ? w.errors.map((e) => `<div class="err"><span class="when">${time(e.at)} ${esc(e.source)}</span><br>${esc(e.message)}</div>`).join('')
+    : '<div class="empty">None.</div>';
+  const counts = Object.entries(w.counts).map(([k, v]) => `${v} ${esc(k)}`).join(', ');
+  const bindings = [
+    ...w.durableObjects.map((d) => `${esc(d.binding)} (Durable Object ${esc(d.className)}${d.sqlite ? ', SQLite' : ''})`),
+    ...w.vars.map((v) => `${esc(v)} (var)`),
+    ...w.secrets.map((s) => `${esc(s)} (secret)`),
+  ];
+  return `<section class="panel">
+    <div class="panel-header"><h2>${esc(w.name)}</h2><span class="badge ${STATUS[w.status] ?? 'muted'}">${esc(w.status)}${w.cronRunning ? ' / cron running' : ''}</span></div>
+    <div class="panel-body">
+      <dl>
+        <dt>Hostnames</dt><dd>${w.hostnames.length ? w.hostnames.map(esc).join(', ') : '<span class="muted">none, path only</span>'}</dd>
+        <dt>Path</dt><dd>${esc(w.path)} on port ${esc(state.workersPort)}</dd>
+        <dt>Crons</dt><dd>${w.crons.length ? `${w.crons.map(esc).join(', ')} (UTC)${w.nextRun ? `, next ${time(w.nextRun)}` : ''}` : '<span class="muted">none</span>'}${counts ? `<br><span class="muted">runs: ${counts}</span>` : ''}</dd>
+        <dt>Bindings</dt><dd>${bindings.join(', ') || '<span class="muted">none</span>'}</dd>
+        <dt>Runtime</dt><dd>compatibility ${esc(w.compatibilityDate)}${w.compatibilityFlags.length ? ` + ${w.compatibilityFlags.map(esc).join(', ')}` : ''}; ${mb(w.rssBytes)} memory; ${w.restarts} restarts</dd>
+        <dt>Deployed</dt><dd>${time(Date.parse(w.deployedAt))}, ${(w.bundleBytes / 1024).toFixed(0)} KiB${w.startedAt ? `; up since ${time(w.startedAt)}` : ''}</dd>
+      </dl>
+      <h3>Last cron runs</h3>${runs}
+      <h3>Recent errors</h3>${errors}
+    </div>
+  </section>`;
+}
+
+async function refresh() {
+  try {
+    const r = await fetch('api/status', { cache: 'no-store' });
+    state = await r.json();
+    $('runtime').textContent = `workerd ${state.runtime.workerd} / compatibility dates up to ${state.runtime.maxCompatibilityDate}`;
+    const up = state.workers.filter((w) => w.status === 'running').length;
+    const b = $('badge');
+    b.textContent = state.workers.length ? `${up} of ${state.workers.length} running` : 'no workers';
+    b.className = `badge ${!state.workers.length ? 'muted' : up === state.workers.length ? 'ok' : 'bad'}`;
+    $('workers').innerHTML = state.workers.length
+      ? state.workers.map(worker).join('')
+      : '<section class="panel"><div class="panel-header"><h2>No Workers yet</h2></div><div class="panel-body">Deploy one with the command below. It shows here once it runs.</div></section>';
+    $('token').textContent = shown ? state.token : '•'.repeat(12);
+    $('internal-url').textContent = state.workersUrl;
+    $('port').textContent = state.workersPort;
+    $('lan-example').textContent = `${location.protocol}//${location.hostname}:${state.workersPort}/w/${state.workers[0]?.name ?? 'my-worker'}/`;
+    $('deploy-cmd').textContent = `export WORKERD_URL=${location.origin}\nexport WORKERD_TOKEN=<the token above>\nnode workerd-deploy.mjs deploy ./my-worker\nprintf %s "$VALUE" | node workerd-deploy.mjs secret put my-worker NAME`;
+  } catch {
+    $('badge').textContent = 'unreachable';
+    $('badge').className = 'badge bad blink';
+  }
+}
+
+// Copy must work over plain HTTP, where navigator.clipboard is missing.
+function copy(text) {
+  if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.setAttribute('readonly', '');
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
+  document.body.appendChild(ta);
+  ta.select();
+  const ok = document.execCommand('copy');
+  ta.remove();
+  return ok ? Promise.resolve() : Promise.reject(new Error('copy failed'));
+}
+$('reveal').onclick = () => {
+  shown = !shown;
+  $('reveal').textContent = shown ? 'Hide' : 'Show';
+  $('token').textContent = shown ? state.token : '•'.repeat(12);
+};
+$('copy').onclick = () => copy(state.token).then(
+  () => { $('copied').textContent = 'Copied. Keep it out of shell history and repositories.'; },
+  () => { $('copied').textContent = 'Copy failed: show the token and copy it by hand.'; },
+);
+refresh();
+setInterval(refresh, 10000);
+</script>
+</body>
+</html>
