@@ -939,6 +939,10 @@ function renderSettings() {
   $('#unregister').onclick = openUnregister;
 }
 
+// A confirm word counts in any case and with stray spaces: phone keyboards
+// capitalise the first letter, and DOCKER means the same as docker.
+function typed(input, word) { return input.value.trim().toLowerCase() === word; }
+
 async function saveSettings() {
   const turningDockerOn = draft.dockerForJobs && !S.settings.dockerForJobs;
   if (turningDockerOn) {
@@ -946,9 +950,9 @@ async function saveSettings() {
       <div class="panel-body"><p>Jobs that ask for <span class="code">[self-hosted, umbrel-docker]</span> will be able to run any container in this app's private Docker daemon. That daemon is a <b>privileged</b> container, so a job can start a privileged container of its own and reach the Umbrel's disks and processes.</p>
       <p>This is fine when every workflow and every action those workflows use is something you trust. It is not a sandbox.</p>
       <label for="dk-confirm">Type <span class="code">docker</span> to confirm</label>
-      <input id="dk-confirm" type="text" autocomplete="off" spellcheck="false">
+      <input id="dk-confirm" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
       <div class="row" style="margin-top:16px"><button class="amber" id="dk-go" disabled>Turn on Docker for jobs</button></div></div>`);
-    $('#dk-confirm').oninput = (e) => { $('#dk-go').disabled = e.target.value !== 'docker'; };
+    $('#dk-confirm').oninput = (e) => { $('#dk-go').disabled = !typed(e.target, 'docker'); };
     $('#dk-confirm').focus();
     $('#dk-go').onclick = () => { closeModal(); applySettings(); };
     return;
@@ -972,10 +976,10 @@ function openUnregister() {
       <p>This pauses the app and deletes every runner registration it made (named <span class="code">umbrel-xxxxxxxx</span>) from the served repositories. A runner in the middle of a job finishes it and then deregisters itself.</p>
       <p class="small muted">Afterwards: uninstall the app, revoke the token at GitHub &rarr; Settings &rarr; Fine-grained tokens, and point the workflows back at <span class="code">ubuntu-latest</span>.</p>
       <label for="un-confirm">Type <span class="code">remove</span> to confirm</label>
-      <input id="un-confirm" type="text" autocomplete="off" spellcheck="false">
+      <input id="un-confirm" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
       <div class="row" style="margin-top:16px"><button class="danger" type="submit" id="un-go" disabled>Remove from GitHub</button></div>
     </form></div>`);
-  $('#un-confirm').oninput = (e) => { $('#un-go').disabled = e.target.value !== 'remove'; };
+  $('#un-confirm').oninput = (e) => { $('#un-go').disabled = !typed(e.target, 'remove'); };
   $('#un-confirm').focus();
   $('#un-form').onsubmit = async (e) => {
     e.preventDefault();
