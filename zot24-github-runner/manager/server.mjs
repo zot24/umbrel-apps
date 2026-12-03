@@ -1703,6 +1703,7 @@ const APP_PROXY_HOST = process.env.APP_PROXY_HOST || '';
 let proxyIps = new Set();
 let proxyLookupAt = 0;
 let proxyResolved = false;
+let proxyLookupFailed = false;
 
 async function refreshProxyIps() {
   if (!APP_PROXY_HOST || Date.now() - proxyLookupAt < (proxyResolved ? 5000 : 500)) return;
@@ -1711,9 +1712,15 @@ async function refreshProxyIps() {
     proxyIps = new Set((await lookup(APP_PROXY_HOST, { all: true })).map((a) => a.address));
     proxyResolved = true;
   } catch (e) {
+    // umbrelOS 2.0 has no app_proxy container (umbreld proxies from the
+    // host, through the bridge gateway), so the name never resolves there.
+    // Say so once, not on every request from an unknown peer.
+    if (!proxyLookupFailed) {
+      console.error(`[peers] cannot resolve ${APP_PROXY_HOST} (${e.code || e.message}); fine on umbrelOS 2.0, which proxies from the host`);
+    }
+    proxyLookupFailed = true;
     proxyIps = new Set();
     proxyResolved = false;
-    console.error(`[peers] cannot resolve ${APP_PROXY_HOST}: ${e.code || e.message}`);
   }
 }
 
