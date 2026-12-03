@@ -59,7 +59,7 @@ services:
       WORK_DIR: /ghr
       CACHE_DIR: /ghr-cache
       EXTERNALS_DIR: /externals
-      RUNNER_IMAGE: ghcr.io/zot24/github-runner-image:0.1.10@sha256:b8b0ce14e3ea57ad25e0b41bb674240758463639910f7d784db16a0fed4804b2
+      RUNNER_IMAGE: ghcr.io/zot24/github-runner-image:0.1.10@sha256:72e411fa9167d4d1a649d0908d325a77bf3cb4c3df82d664af4920230e480bc9
       GITHUB_API_URL: ${GITHUB_API_URL:-https://api.github.com}
       IDLE_TIMEOUT_MS: ${IDLE_TIMEOUT_MS:-600000}
     volumes:

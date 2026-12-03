@@ -63,7 +63,7 @@ services:
   # files into the data dir. It stays on the default network
   # (umbrel_main_network) so the Umbrel gateway can resolve APP_HOST.
   manager:
-    image: ghcr.io/zot24/github-runner-manager:0.1.10@sha256:f8d3a19eb0c8e088109245f5a693f4d078f270986f277dad2f944bb80f7b5bee
+    image: ghcr.io/zot24/github-runner-manager:0.1.10@sha256:df7576bc12bc88344e64889bcab559092f67ac05b110539b2775796b8a3949cf
     restart: on-failure
     init: true
     # Long enough to deregister idle runners from GitHub on stop.
@@ -88,7 +88,7 @@ services:
       # pinned by build-github-runner.yml after each build on main.
       # ci/update-runner.sh bumps its base weekly. The manager pulls exactly
       # this digest into dind.
-      RUNNER_IMAGE: ghcr.io/zot24/github-runner-image:0.1.10@sha256:b8b0ce14e3ea57ad25e0b41bb674240758463639910f7d784db16a0fed4804b2
+      RUNNER_IMAGE: ghcr.io/zot24/github-runner-image:0.1.10@sha256:72e411fa9167d4d1a649d0908d325a77bf3cb4c3df82d664af4920230e480bc9
     volumes:
       - ${APP_DATA_DIR}/data/sock:/sock
       - ${APP_DATA_DIR}/data/manager:/state
