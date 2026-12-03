@@ -25,7 +25,7 @@
   "connector": {
     "repo": "Radiokot/umbrel-cloudflared-connector",
     "branch": "main",
-    "sha": "2ec28d03d684e126a0453bbcfe0e33f837a03245",
+    "sha": "af5506c7575d739d1bf00bc848d366fb301df6ef",
     "dest": "zot24-cloudflared/connector",
     "exclude": [],
     "forked": [
@@ -39,7 +39,7 @@
     "repo": "getumbrel/umbrel-apps",
     "branch": "master",
     "path": "cloudflared",
-    "sha": "1129e29f4ca04a828169a28de50d7738e2d2c4a1",
+    "sha": "bf751598a25cdb1fa7ae0b6fed46f68d1d11e8dc",
     "apply": false
   }
 }
