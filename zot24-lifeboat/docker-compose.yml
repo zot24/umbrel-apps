@@ -9,9 +9,11 @@ services:
       APP_PORT: 7746
       PROXY_AUTH_ADD: "true"
 
-  # Settings are LIFEBOAT_* variables in <app-data>/data/.env (KEY=VALUE,
-  # read on every start), or Docker secrets of the same names. The restic
-  # repository, the storage mirror and restores live in data/lifeboat.
+  # Jobs are in <app-data>/data/lifeboat/jobs.yml (also edited from the
+  # page). Secrets are LIFEBOAT_* variables in <app-data>/data/.env
+  # (KEY=VALUE, read on every start), or Docker secrets of the same names.
+  # The Supabase job's restic repository, storage mirror and restores live
+  # in data/lifeboat.
   lifeboat:
     image: ghcr.io/zot24/lifeboat:0.1.0@sha256:ca0344c13751594a47f51ac469796f8dc0240f34bb614b0b1e439f2dc05ae03f
     restart: on-failure
@@ -24,6 +26,18 @@ services:
       APP_PROXY_HOST: zot24-lifeboat_app_proxy_1
     volumes:
       - ${APP_DATA_DIR}/data/lifeboat:/data
+      # What jobs may read, as Files shows it: every app's data (/Apps) and
+      # the Home folder (/Home), both read-only.
+      - ${UMBREL_ROOT}/app-data:/umbrel/apps:ro
+      - ${UMBREL_ROOT}/home:/umbrel/home:ro
+      # Where jobs may write: external drives (/External). rslave makes a
+      # drive plugged in after the app started show up inside it too.
+      - type: bind
+        source: ${UMBREL_ROOT}/external
+        target: /umbrel/external
+        bind:
+          propagation: rslave
+          create_host_path: true
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:7746/healthz"]
       interval: 30s

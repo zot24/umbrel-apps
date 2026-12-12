@@ -1,143 +1,53 @@
-import { spawn } from 'node:child_process';
-import { existsSync, writeFileSync } from 'node:fs';
-import { mkdir, mkdtemp, open, readFile, readdir, rename, rm, rmdir, stat, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { createInterface } from 'node:readline';
+import { loadConfig } from './jobs.mjs';
+import { toSystem } from './paths.mjs';
+import { SKIP_SCHEMAS, STAGE, destinations, dumpRowCounts, readManifest, restic, resticLocal, resticR2, sources } from './plugins.mjs';
 import * as source from './source.mjs';
-import { childEnv, run, setting } from './util.mjs';
+import { DATA, acquire, clearLock, currentJob, log, readState, setStep, updateJobState, updateState } from './state.mjs';
+import { run } from './util.mjs';
 
-const DATA = '/data';
-const REPO = `${DATA}/repo`;
-const STAGE = `${DATA}/stage`;
-const STATE = `${DATA}/state.json`;
-const LOCK = `${DATA}/job.lock`;
-const TMP = `${DATA}/tmp`;
+export { clearLock, currentJob, log, readState, updateState };
 export const RESTORES = `${DATA}/restores`;
+const TMP = `${DATA}/tmp`;
 
-const DAY = 86_400_000;
-export const STALE_AFTER = 26 * 3_600_000;
-export const R2_MIN_AGE = 30 * DAY;
-const KEEP = ['--keep-daily', '7', '--keep-weekly', '4', '--keep-monthly', '12', '--keep-yearly', 'unlimited'];
-
-// Supabase-managed schemas with no project data, or data that is useless
-// outside the project (vault secrets are sealed with the project's key).
-const SKIP_SCHEMAS = ['_analytics', '_realtime', '_supavisor', 'cron', 'dbdev', 'graphql', 'graphql_public', 'net', 'pgbouncer',
-  'pgmq', 'pgsodium', 'pgsodium_masks', 'pgtle', 'realtime', 'repack', 'supabase_functions', 'tiger', 'tiger_data', 'topology', 'vault'];
-
-const R2 = {
-  accessKeyId: setting('LIFEBOAT_R2_ACCESS_KEY_ID'),
-  secretAccessKey: setting('LIFEBOAT_R2_SECRET_ACCESS_KEY'),
-  endpoint: setting('LIFEBOAT_R2_ENDPOINT').replace(/\/$/, ''),
-  bucket: setting('LIFEBOAT_R2_BUCKET'),
-};
-const RESTIC_PASSWORD = setting('LIFEBOAT_RESTIC_PASSWORD');
-
-const resticLocal = { RESTIC_REPOSITORY: REPO, RESTIC_PASSWORD, RESTIC_CACHE_DIR: `${DATA}/cache` };
-// R2 aliases us-east-1 to its "auto" region.
-const resticR2 = {
-  RESTIC_REPOSITORY: `s3:${R2.endpoint}/${R2.bucket}`,
-  RESTIC_PASSWORD,
-  RESTIC_CACHE_DIR: `${DATA}/cache`,
-  AWS_ACCESS_KEY_ID: R2.accessKeyId,
-  AWS_SECRET_ACCESS_KEY: R2.secretAccessKey,
-  AWS_DEFAULT_REGION: 'us-east-1',
-};
-const rcloneEnv = {
-  RCLONE_CONFIG_R2_TYPE: 's3',
-  RCLONE_CONFIG_R2_PROVIDER: 'Cloudflare',
-  RCLONE_CONFIG_R2_ACCESS_KEY_ID: R2.accessKeyId,
-  RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: R2.secretAccessKey,
-  RCLONE_CONFIG_R2_ENDPOINT: R2.endpoint,
-  RCLONE_CONFIG_R2_REGION: 'us-east-1',
-  RCLONE_CONFIG_R2_NO_CHECK_BUCKET: 'true',
-};
-const R2_REMOTE = `r2:${R2.bucket}`;
-const REPO_FILES = ['/config', '/keys/**', '/snapshots/**', '/index/**', '/data/**'];
-
-const restic = (env, args) => run('restic', args, { env });
-const rclone = (args, stdin) => run('rclone', args, { env: rcloneEnv, stdin });
-const psql = (url, args, stdin) => run('psql', ['-X', '-A', '-t', `--dbname=${url}`, ...args], { stdin });
-
-export const log = (...a) => console.log(new Date().toISOString(), ...a);
 const sum = (values) => [...values].reduce((a, b) => a + b, 0);
 export const redact = (url) => url.replace(/\/\/([^:/@]+):[^@]*@/, '//$1:***@');
+const psql = (url, args, stdin) => run('psql', ['-X', '-A', '-t', `--dbname=${url}`, ...args], { stdin });
 
-export function missingSettings() {
-  const required = { LIFEBOAT_RESTIC_PASSWORD: RESTIC_PASSWORD, LIFEBOAT_R2_ACCESS_KEY_ID: R2.accessKeyId,
-    LIFEBOAT_R2_SECRET_ACCESS_KEY: R2.secretAccessKey, LIFEBOAT_R2_ENDPOINT: R2.endpoint, LIFEBOAT_R2_BUCKET: R2.bucket };
-  return Object.keys(required).filter((name) => !required[name]).concat(source.missingSettings());
+// Settings a job still needs from .env.
+export const missingFor = (job) => [...new Set([...(sources[job.source.type]?.missing(job.source) ?? []), ...(destinations[job.destination.type]?.missing(job.destination) ?? [])])];
+
+export async function getJob(id) {
+  const config = await loadConfig();
+  const job = config.jobs.find((j) => j.id === id);
+  if (!job) throw Object.assign(new Error(`no job ${id}`), { status: 404 });
+  if (config.errors.length) throw Object.assign(new Error(`jobs.yml has problems: ${config.errors.join('; ')}`), { status: 400 });
+  return job;
 }
 
-// --- state and the one-job-at-a-time lock (shared with `docker exec` runs) ---
-
-export async function readState() {
-  try {
-    return JSON.parse(await readFile(STATE, 'utf8'));
-  } catch {
-    return {};
-  }
+// The job that restore and drill work on: the Supabase one.
+async function supabaseJob() {
+  const { jobs } = await loadConfig();
+  const job = jobs.find((j) => j.source.type === 'supabase');
+  if (!job) throw Object.assign(new Error('restore and drill need a supabase job in jobs.yml'), { status: 400 });
+  return job;
 }
 
-export async function updateState(patch) {
-  const next = { ...(await readState()), ...patch };
-  await mkdir(DATA, { recursive: true });
-  await writeFile(`${STATE}.tmp`, JSON.stringify(next, null, 2));
-  await rename(`${STATE}.tmp`, STATE);
-  return next;
-}
-
-const alive = (pid) => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return e.code === 'EPERM';
-  }
-};
-
-export async function currentJob() {
-  try {
-    const held = JSON.parse(await readFile(LOCK, 'utf8'));
-    return alive(held.pid) ? held : null;
-  } catch (e) {
-    // A lock being written right now is held.
-    return e.code === 'ENOENT' ? null : { kind: 'job', pid: 0 };
-  }
-}
-
-export const clearLock = () => rm(LOCK, { force: true });
-
-async function acquire(kind) {
-  await mkdir(DATA, { recursive: true });
-  try {
-    const fh = await open(LOCK, 'wx');
-    await fh.writeFile(JSON.stringify({ kind, pid: process.pid, startedAt: new Date().toISOString() }));
-    await fh.close();
-  } catch (e) {
-    if (e.code !== 'EEXIST') throw e;
-    const held = await currentJob();
-    if (held) throw Object.assign(new Error(`busy: a ${held.kind} is running since ${held.startedAt}`), { busy: true });
-    await clearLock();
-    return acquire(kind);
-  }
-}
-
-async function job(kind, fn) {
-  await acquire(kind);
+// Runs fn under the lock and records how it ended.
+async function locked(kind, jobId, fn, record) {
+  await acquire(kind, jobId);
   const startedAt = new Date().toISOString();
-  const step = (s) => {
-    log(`${kind}: ${s}`);
-    writeFileSync(LOCK, JSON.stringify({ kind, pid: process.pid, startedAt, step: s }));
-  };
+  const step = (s) => setStep(kind, jobId, startedAt, s);
   try {
     const result = await fn(step);
     const done = { ok: true, startedAt, finishedAt: new Date().toISOString(), ...result };
-    await updateState({ [kind]: done, ...(kind === 'backup' && { lastSuccessAt: done.finishedAt }) });
-    log(`${kind}: ok`);
+    await record(done);
+    log(`${kind}${jobId ? ` ${jobId}` : ''}: ok`);
     return done;
   } catch (e) {
-    if (!e.busy) await updateState({ [kind]: { ok: false, startedAt, finishedAt: new Date().toISOString(), error: e.message } });
-    log(`${kind}: FAILED: ${e.message}`);
+    if (!e.busy) await record({ ok: false, startedAt, finishedAt: new Date().toISOString(), error: e.message });
+    log(`${kind}${jobId ? ` ${jobId}` : ''}: FAILED: ${e.message}`);
     throw e;
   } finally {
     if ((await currentJob())?.pid === process.pid) await clearLock();
@@ -146,191 +56,57 @@ async function job(kind, fn) {
 
 // --- backup ---
 
-export function backup() {
-  return job('backup', async (step) => {
-    const missing = missingSettings();
+export async function backup(id) {
+  const job = await getJob(id);
+  const missing = missingFor(job);
+  await updateJobState(job.id, { lastAttemptAt: new Date().toISOString() });
+  return locked('backup', job.id, async (step) => {
     if (missing.length) throw new Error(`not configured: ${missing.join(', ')}`);
-    const db = `${STAGE}/db`;
-    await rm(db, { recursive: true, force: true });
-    await mkdir(db, { recursive: true });
-
-    step('dumping database');
-    await source.dumpRoles(`${db}/roles.sql`);
-    await source.dumpDatabase(`${db}/database.dump`, SKIP_SCHEMAS);
-    const counts = await dumpRowCounts(`${db}/database.dump`);
-
-    step('pulling storage');
-    const { fetched, ...storage } = await mirrorStorage(`${STAGE}/storage`);
-
-    const manifest = { takenAt: new Date().toISOString(), project: source.sourceProject(), tables: counts.size, rows: sum(counts.values()), ...storage };
-    await writeFile(`${STAGE}/manifest.json`, JSON.stringify(manifest, null, 2));
-
-    step('saving snapshot');
-    if (!existsSync(`${REPO}/config`)) {
-      // A reinstall carries on the repo already in R2 instead of starting a new one.
-      if ((await listR2()).has('config')) await rclone(['copy', R2_REMOTE, REPO, ...REPO_FILES.flatMap((f) => ['--include', f])]);
-      else await restic(resticLocal, ['init']);
-    }
-    const { stdout } = await restic(resticLocal, ['backup', '--json', '--quiet', '--host', 'lifeboat', '--tag', 'lifeboat', STAGE]);
-    const summary = stdout.trim().split('\n').map((l) => JSON.parse(l)).find((m) => m.message_type === 'summary');
-    const snapshot = summary.snapshot_id;
-
-    step('applying retention');
-    await restic(resticLocal, ['forget', '--prune', '--host', 'lifeboat', ...KEEP]);
-
-    step('copying to R2');
-    const r2 = await mirrorToR2(Date.now());
-    await restic(resticR2, ['--no-lock', 'cat', 'snapshot', snapshot]);
-
-    return { snapshot, ...manifest, fetched, r2 };
-  });
+    const prepared = await sources[job.source.type].prepare(job.source, { job, step });
+    const saved = await destinations[job.destination.type].save(job.destination, prepared, { job, step });
+    return { ...prepared.manifest, ...saved };
+  }, (done) => updateState((s) => recordRun(s, job.id, done)));
 }
 
-const COPY_LINE = /^COPY ((?:"(?:[^"]|"")+"|[^\s."]+)\.(?:"(?:[^"]|"")+"|[^\s."]+)) (?:\(.*\) )?FROM stdin;$/;
-
-// Rows per table in a dump, read from its COPY blocks (one line per row).
-export async function countCopyRows(stream) {
-  const counts = new Map();
-  let table = null;
-  for await (const line of createInterface({ input: stream, crlfDelay: Infinity })) {
-    if (table === null) {
-      const m = line.match(COPY_LINE);
-      if (m) counts.set((table = m[1]), 0);
-    } else if (line === '\\.') table = null;
-    else counts.set(table, counts.get(table) + 1);
+// The job's last result, and the numbers of its recent snapshots for the page.
+export function recordRun(s, id, done) {
+  const prev = s.jobs?.[id] ?? {};
+  let runs = prev.runs;
+  if (done.ok && done.snapshot) {
+    runs = { ...runs, [done.snapshot]: { addedBytes: done.addedBytes ?? null, totalBytes: done.totalBytes ?? null } };
+    runs = Object.fromEntries(Object.entries(runs).sort(([a], [b]) => (a < b ? 1 : -1)).slice(0, 60));
   }
-  return counts;
+  return { ...s, jobs: { ...s.jobs, [id]: { ...prev, backup: done, runs, ...(done.ok && { lastSuccessAt: done.finishedAt }) } } };
 }
 
-async function dumpRowCounts(file) {
-  const child = spawn('pg_restore', ['--data-only', '--file=-', file], { env: childEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
-  let stderr = '';
-  child.stderr.on('data', (d) => (stderr += d));
-  const exited = new Promise((resolve) => child.on('close', resolve));
-  const counts = await countCopyRows(child.stdout);
-  if ((await exited) !== 0) throw new Error(`pg_restore could not read ${file}: ${stderr.trim()}`);
-  return counts;
+// `lifeboat backup` with no job: every enabled job, one after another.
+export async function backupAll() {
+  const { jobs, errors } = await loadConfig();
+  if (errors.length) throw new Error(`jobs.yml has problems: ${errors.join('; ')}`);
+  const enabled = jobs.filter((j) => j.enabled);
+  if (enabled.length === 1) return backup(enabled[0].id);
+  const results = [];
+  for (const job of enabled) results.push(await backup(job.id).catch((e) => ({ job: job.id, ok: false, error: e.message })));
+  return results;
 }
 
-function safePath(...parts) {
-  const segments = parts.flatMap((p) => p.split('/'));
-  if (segments.some((s) => s === '' || s === '.' || s === '..')) throw new Error(`cannot store object "${parts.join('/')}" as a file`);
-  return segments.join('/');
+export async function snapshots(id, from = 'local') {
+  const job = id ? await getJob(id) : await defaultJob();
+  if (from === 'r2' && !job.destination.r2) throw Object.assign(new Error(`job ${job.id} does not copy to R2`), { status: 400 });
+  const list = await destinations[job.destination.type].list(job.destination, { from });
+  // Plain snapshots keep their run's numbers in the state, by snapshot name.
+  const runs = (await readState()).jobs?.[job.id]?.runs ?? {};
+  return list.map((s) => ({ ...s, ...(runs[s.id] && { addedBytes: runs[s.id].addedBytes, totalBytes: runs[s.id].totalBytes }) }));
 }
 
-async function walk(dir, out = []) {
-  for (const e of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
-    const p = path.join(dir, e.name);
-    if (e.isDirectory()) await walk(p, out);
-    else out.push(p);
-  }
-  return out;
+async function defaultJob() {
+  const { jobs } = await loadConfig();
+  const job = jobs.find((j) => j.source.type === 'supabase') ?? (jobs.length === 1 ? jobs[0] : null);
+  if (!job) throw Object.assign(new Error('name a job: lifeboat snapshots <job>'), { status: 400 });
+  return job;
 }
 
-async function pruneEmptyDirs(dir) {
-  for (const e of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
-    if (e.isDirectory()) await pruneEmptyDirs(path.join(dir, e.name));
-  }
-  await rmdir(dir).catch(() => {});
-}
-
-// Keep a local mirror of every object, so a run only GETs what changed.
-async function mirrorStorage(root) {
-  const buckets = await source.buckets();
-  const expected = await source.objectCounts();
-  await mkdir(root, { recursive: true });
-  for (const name of await readdir(root)) {
-    if (!buckets.includes(name)) await rm(path.join(root, name), { recursive: true, force: true });
-  }
-  let objects = 0;
-  let bytes = 0;
-  let fetched = 0;
-  for (const bucket of buckets) {
-    const keep = new Set();
-    let listed = 0;
-    for await (const o of source.listObjects(bucket)) {
-      const file = path.join(root, safePath(bucket, o.key));
-      keep.add(file);
-      listed++;
-      bytes += o.size;
-      const st = await stat(file).catch(() => null);
-      if (st?.size === o.size && Math.floor(st.mtimeMs / 1000) === Math.floor(o.lastModified / 1000)) continue;
-      await mkdir(path.dirname(file), { recursive: true });
-      await source.downloadObject(bucket, o.key, `${file}.lifeboat-part`);
-      await utimes(`${file}.lifeboat-part`, o.lastModified, o.lastModified);
-      await rename(`${file}.lifeboat-part`, file);
-      fetched++;
-    }
-    if (listed < (expected[bucket] ?? 0)) {
-      throw new Error(`bucket ${bucket}: the backup user sees ${listed} of ${expected[bucket]} objects; check its select policy on storage.objects`);
-    }
-    for (const file of await walk(path.join(root, bucket))) if (!keep.has(file)) await rm(file);
-    await pruneEmptyDirs(path.join(root, bucket));
-    objects += listed;
-  }
-  return { buckets, objects, bytes, fetched };
-}
-
-// --- R2: an append-only mirror of the local repo, files compared by size ---
-
-// A file leaves R2 only once it has been gone from the local repo for 30
-// days. Everything it held was then in some repo state of the last 30 days,
-// so the R2 copy stays a consistent restic repo, and it is at least 30 days
-// old, so the bucket's Object Lock allows the delete.
-export function planR2Deletes(remote, local, gone, now) {
-  const remove = [];
-  const waiting = {};
-  for (const file of remote) {
-    if (local.has(file)) continue;
-    const since = gone[file] ?? now;
-    if (now - since >= R2_MIN_AGE) remove.push(file);
-    else waiting[file] = since;
-  }
-  return { remove, waiting };
-}
-
-async function listLocalRepo() {
-  const files = new Map();
-  for (const file of await walk(REPO)) {
-    const rel = path.relative(REPO, file);
-    if (!rel.startsWith('locks/')) files.set(rel, (await stat(file)).size);
-  }
-  return files;
-}
-
-async function listR2() {
-  const { stdout } = await rclone(['lsf', '-R', '--files-only', '--format', 'sp', '--separator', '\t', R2_REMOTE]);
-  return new Map(stdout.split('\n').filter(Boolean).map((l) => {
-    const [size, file] = l.split('\t');
-    return [file, Number(size)];
-  }));
-}
-
-async function mirrorToR2(now) {
-  await rclone(['copy', REPO, R2_REMOTE, '--exclude', '/locks/**', '--ignore-existing']);
-  const local = await listLocalRepo();
-  const remote = await listR2();
-  const short = [...local].filter(([file, size]) => remote.get(file) !== size);
-  if (short.length) throw new Error(`R2 copy is missing ${short.length} files, e.g. ${short[0][0]}`);
-  const repoFiles = [...remote.keys()].filter((f) => f === 'config' || /^(keys|snapshots|index|data)\//.test(f));
-  const { remove, waiting } = planR2Deletes(repoFiles, local, (await readState()).r2Gone ?? {}, now);
-  if (remove.length) await rclone(['delete', R2_REMOTE, '--files-from-raw', '-'], remove.join('\n'));
-  await updateState({ r2Gone: waiting });
-  return { files: remote.size - remove.length, deleted: remove.length, held: Object.keys(waiting).length };
-}
-
-// --- snapshots, restore, drill ---
-
-const repoFor = (from) => (from === 'r2' ? resticR2 : resticLocal);
-const readArgs = (from) => (from === 'r2' ? ['--no-lock'] : []);
-
-export async function snapshots(from = 'local') {
-  if (from === 'local' && !existsSync(`${REPO}/config`)) return [];
-  const { stdout } = await restic(repoFor(from), ['--no-lock', 'snapshots', '--json']);
-  return JSON.parse(stdout)
-    .map((s) => ({ id: s.id, short: s.short_id, time: s.time, bytes: s.summary?.total_bytes_processed ?? null }))
-    .reverse();
-}
+// --- restore and drill (Supabase job) ---
 
 async function sameServer(targetUrl) {
   const identity = (url) => psql(url, ['-v', 'ON_ERROR_STOP=1', '-c', "select concat_ws('|', inet_server_addr(), inet_server_port(), current_database(), pg_postmaster_start_time())"]).then((r) => r.stdout.trim());
@@ -338,15 +114,18 @@ async function sameServer(targetUrl) {
   return a !== null && a === b;
 }
 
-export function restore(snapshot, targetUrl, folder, from = 'local') {
-  return job('restore', (step) => restoreInto(snapshot, targetUrl, folder, from, step));
+export async function restore(snapshot, targetUrl, folder, from = 'local') {
+  const job = await supabaseJob();
+  return locked('restore', job.id, (step) => restoreInto(job, snapshot, targetUrl, folder, from, step), (done) => updateState({ restore: done }));
 }
 
-async function restoreInto(snapshot, targetUrl, folder, from, step) {
+async function restoreInto(job, snapshot, targetUrl, folder, from, step) {
+  const repoEnv = from === 'r2' ? resticR2() : resticLocal(toSystem(job.destination.repo));
+  const readArgs = from === 'r2' ? ['--no-lock'] : [];
   step('checking target');
-  const [snap] = JSON.parse((await restic(repoFor(from), ['--no-lock', 'snapshots', '--json', snapshot])).stdout);
+  const [snap] = JSON.parse((await restic(repoEnv, ['--no-lock', 'snapshots', '--json', snapshot])).stdout);
   if (!snap) throw new Error(`no snapshot ${snapshot}`);
-  const manifest = JSON.parse((await restic(repoFor(from), ['--no-lock', 'dump', snap.id, `${STAGE}/manifest.json`])).stdout);
+  const manifest = await readManifest(repoEnv, snap.id);
   const target = source.projectOf(targetUrl);
   if (target === source.sourceProject() || target === manifest.project || (await sameServer(targetUrl))) {
     throw new Error(`refusing to restore into the source project (${target})`);
@@ -355,7 +134,7 @@ async function restoreInto(snapshot, targetUrl, folder, from, step) {
 
   step('restoring files');
   await mkdir(folder, { recursive: true });
-  await restic(repoFor(from), [...readArgs(from), 'restore', `${snap.id}:${STAGE}`, '--target', folder]);
+  await restic(repoEnv, [...readArgs, 'restore', `${snap.id}:${STAGE}`, '--target', folder]);
 
   step('restoring database');
   const errors = await restoreDatabase(`${folder}/db`, targetUrl);
@@ -410,8 +189,9 @@ async function verify(folder, url, buckets) {
   return { tables: tables.length, rows: sum(expected.values()), objects, bytes };
 }
 
-export function drill() {
-  return job('drill', async (step) => {
+export async function drill() {
+  const job = await supabaseJob();
+  return locked('drill', job.id, async (step) => {
     await mkdir(TMP, { recursive: true });
     const dir = await mkdtemp(`${TMP}/drill-`);
     const pg = ['-D', `${dir}/pg`];
@@ -420,20 +200,10 @@ export function drill() {
       await run('initdb', [...pg, '-U', 'postgres', '--auth=trust', '-E', 'UTF8', '--no-sync']);
       await run('pg_ctl', [...pg, '-w', '-l', `${dir}/pg.log`, '-o', `-c listen_addresses='' -k ${dir} -c fsync=off`, 'start']);
       const url = `postgresql://postgres@localhost/postgres?host=${encodeURIComponent(dir)}`;
-      return await restoreInto('latest', url, `${dir}/files`, 'local', step);
+      return await restoreInto(job, 'latest', url, `${dir}/files`, 'local', step);
     } finally {
       await run('pg_ctl', [...pg, '-m', 'immediate', 'stop']).catch(() => {});
       await rm(dir, { recursive: true, force: true });
     }
-  });
-}
-
-export function nextRun(now = new Date()) {
-  const next = new Date(now);
-  next.setHours(3, 0, 0, 0);
-  if (next <= now) {
-    next.setDate(next.getDate() + 1);
-    next.setHours(3, 0, 0, 0);
-  }
-  return next;
+  }, (done) => updateState({ drill: done }));
 }

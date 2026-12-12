@@ -1,14 +1,161 @@
 process.env.TZ = 'America/Asuncion';
 import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { Readable } from 'node:stream';
 import test from 'node:test';
-import { R2_MIN_AGE, countCopyRows, nextRun, planR2Deletes } from './lib.mjs';
-import { projectOf, signGet } from './source.mjs';
 
-test('next run is the coming 03:00 in Asuncion (UTC-3)', () => {
-  assert.equal(nextRun(new Date('2026-10-31T12:00:00Z')).toISOString(), '2026-11-01T06:00:00.000Z');
-  assert.equal(nextRun(new Date('2026-11-01T05:59:00Z')).toISOString(), '2026-11-01T06:00:00.000Z');
-  assert.equal(nextRun(new Date('2026-11-01T06:00:00Z')).toISOString(), '2026-11-02T06:00:00.000Z');
+const dir = mkdtempSync(`${tmpdir()}/lifeboat-test-`);
+process.env.LIFEBOAT_CONFIG_FILE = `${dir}/jobs.yml`;
+const { isDue, lastSlot, nextSlot, parseConfig, upsertJob, deleteJob, loadConfig, initialConfig } = await import('./jobs.mjs');
+const { R2_MIN_AGE, countCopyRows, parseRsyncStats, planPrune, planR2Deletes, snapshotName, snapshotTime } = await import('./plugins.mjs');
+const { assertDriveMounted, mountPoints, splitVirtual, toSystem } = await import('./paths.mjs');
+const { migrateState } = await import('./state.mjs');
+const { recordRun } = await import('./lib.mjs');
+const { projectOf, signGet } = await import('./source.mjs');
+
+const IMMICH = `timezone: America/Los_Angeles
+jobs:
+  # the photos
+  - id: immich
+    name: Immich photos
+    schedule: "19:30"
+    source:
+      type: folders
+      base: /Apps/immich/data/upload
+      paths: [library, upload, backups, profile]
+    destination:
+      type: snapshots
+      path: /External/backup/backup-umbrel-immich
+      keep: 14
+`;
+
+test('next and last slots are the daily HH:MM in the configured time zone (Asuncion, UTC-3)', () => {
+  assert.equal(nextSlot('03:00', new Date('2026-10-31T12:00:00Z')).toISOString(), '2026-11-01T06:00:00.000Z');
+  assert.equal(nextSlot('03:00', new Date('2026-11-01T05:59:00Z')).toISOString(), '2026-11-01T06:00:00.000Z');
+  assert.equal(nextSlot('03:00', new Date('2026-11-01T06:00:00Z')).toISOString(), '2026-11-02T06:00:00.000Z');
+  assert.equal(lastSlot('03:00', new Date('2026-11-01T06:00:00Z')).toISOString(), '2026-11-01T06:00:00.000Z');
+  assert.equal(lastSlot('03:00', new Date('2026-11-01T05:59:00Z')).toISOString(), '2026-10-31T06:00:00.000Z');
+});
+
+test('a job is due once per slot, and a new job waits for its first slot', () => {
+  const job = { enabled: true, schedule: '03:00' };
+  const at = (iso) => new Date(iso);
+  assert.equal(isDue(job, { addedAt: '2026-11-01T07:00:00Z' }, at('2026-11-01T08:00:00Z')), false);
+  assert.equal(isDue(job, { addedAt: '2026-11-01T07:00:00Z' }, at('2026-11-02T06:00:30Z')), true);
+  assert.equal(isDue(job, { lastAttemptAt: '2026-11-02T06:00:31Z' }, at('2026-11-02T09:00:00Z')), false);
+  // The Umbrel was off at 03:00: the run happens when Lifeboat is back.
+  assert.equal(isDue(job, { lastAttemptAt: '2026-11-01T06:00:05Z' }, at('2026-11-02T14:00:00Z')), true);
+  assert.equal(isDue({ ...job, enabled: false }, { lastAttemptAt: '2026-10-01T00:00:00Z' }, at('2026-11-02T14:00:00Z')), false);
+});
+
+test('an Immich folders-to-snapshots job is valid and gets defaults', () => {
+  const { errors, jobs, timezone } = parseConfig(IMMICH);
+  assert.deepEqual(errors, []);
+  assert.equal(timezone, 'America/Los_Angeles');
+  assert.equal(jobs[0].enabled, true);
+  assert.equal(jobs[0].staleAfterHours, 26);
+});
+
+test('bad jobs are refused with every problem listed', () => {
+  const bad = (yaml) => parseConfig(yaml).errors;
+  assert.match(bad('jobs: [{id: A, schedule: "3am", source: {type: x}, destination: {type: y}}]').join('\n'), /id must be.*\n.*schedule.*\n.*source.type.*\n.*destination.type/);
+  assert.match(bad('timezone: Mars/Base\njobs: []').join(), /not a known time zone/);
+  assert.match(bad(IMMICH.replace('/External/backup/backup-umbrel-immich', '/Apps/immich/data/upload/library/x')).join(), /path must be a folder under \/External or \/Lifeboat/);
+  assert.match(bad(IMMICH.replace('/External/backup/backup-umbrel-immich', '/Lifeboat/../x')).join(), /path must be a folder/);
+  assert.match(bad(IMMICH.replace('[library, upload, backups, profile]', '[library, ../../etc]')).join(), /paths must list/);
+  assert.match(bad(IMMICH.replace('[library, upload, backups, profile]', '[a/library, b/library]')).join(), /same folder name/);
+  assert.match(bad(`jobs:\n  - {id: s, schedule: "03:00", source: {type: supabase}, destination: {type: snapshots, path: /External/d/s}}`).join(), /supabase source can only be saved to restic/);
+  assert.match(bad('jobs: [{id: a, schedule: "1:00"}').join(), /^YAML:/);
+});
+
+test('two jobs writing one place, or a job writing into its source, are refused', () => {
+  const two = `${IMMICH}  - id: other
+    schedule: "04:00"
+    source: { type: folders, base: /Home, paths: [Photos] }
+    destination: { type: snapshots, path: /External/backup/backup-umbrel-immich/nested }
+`;
+  assert.match(parseConfig(two).errors.join(), /jobs immich and other write to the same place/);
+  const loop = `jobs:
+  - id: loop
+    schedule: "04:00"
+    source: { type: folders, base: /External/backup, paths: [photos] }
+    destination: { type: snapshots, path: /External/backup/photos/snaps }
+`;
+  assert.match(parseConfig(loop).errors.join(), /destination overlaps the source/);
+});
+
+test('a fresh install without Supabase settings starts with no jobs', () => {
+  assert.deepEqual(parseConfig(initialConfig()).jobs, []);
+  assert.match(initialConfig(), /^# Lifeboat backup jobs/);
+});
+
+test('the page edits jobs.yml in place and keeps hand-written comments', async () => {
+  writeFileSync(process.env.LIFEBOAT_CONFIG_FILE, IMMICH);
+  await upsertJob({ id: 'home', name: 'Home', schedule: '04:00', source: { type: 'folders', base: '/Home', paths: ['Documents'] }, destination: { type: 'restic', repo: '/External/backup/home-restic' } });
+  await upsertJob({ id: 'immich', name: 'Immich photos', schedule: '20:00', source: { type: 'folders', base: '/Apps/immich/data/upload', paths: ['library', 'upload', 'backups', 'profile'] }, destination: { type: 'snapshots', path: '/External/backup/backup-umbrel-immich', keep: 14 } });
+  const text = readFileSync(process.env.LIFEBOAT_CONFIG_FILE, 'utf8');
+  assert.match(text, /# the photos/);
+  assert.match(text, /schedule: "?20:00"?/);
+  assert.deepEqual((await loadConfig()).jobs.map((j) => j.id), ['immich', 'home']);
+  await assert.rejects(upsertJob({ id: 'home', schedule: 'never', source: { type: 'folders' }, destination: { type: 'restic' } }), /schedule/);
+  await deleteJob('home');
+  assert.deepEqual((await loadConfig()).jobs.map((j) => j.id), ['immich']);
+  assert.equal(process.env.TZ, 'America/Los_Angeles');
+  process.env.TZ = 'America/Asuncion';
+});
+
+test('Umbrel paths map onto the container mounts, and nothing escapes them', () => {
+  assert.equal(toSystem('/Apps/immich/data/upload'), '/umbrel/apps/immich/data/upload');
+  assert.equal(toSystem('/External/backup/x/'), '/umbrel/external/backup/x');
+  assert.equal(toSystem('/Lifeboat/repo'), '/data/repo');
+  assert.equal(splitVirtual('/External/../etc'), null);
+  assert.equal(splitVirtual('/etc/passwd'), null);
+  assert.equal(splitVirtual('relative/path'), null);
+  assert.throws(() => toSystem('/Applications/x'), /not an Umbrel path/);
+});
+
+test('writes to an external drive need the drive mounted', () => {
+  const mounts = mountPoints('337 52 8:1 / /umbrel/external/backup rw,relatime shared:544 - ext4 /dev/sda1 rw\n338 52 8:2 / /umbrel/external/My\\040Drive rw - ext4 /dev/sdb1 rw\n');
+  assert.doesNotThrow(() => assertDriveMounted('/External/backup/backup-umbrel-immich', mounts));
+  assert.doesNotThrow(() => assertDriveMounted('/External/My Drive/x', mounts));
+  assert.throws(() => assertDriveMounted('/External/unplugged/x', mounts), /drive "unplugged" is not mounted/);
+  assert.doesNotThrow(() => assertDriveMounted('/Lifeboat/repo', mounts));
+});
+
+test('snapshot names match immich-backup.sh, and retention keeps the newest', () => {
+  assert.equal(snapshotName(new Date('2026-11-29T21:37:38.123Z')), '20261129_213738');
+  assert.equal(snapshotTime('20261129_213738'), '2026-11-29T21:37:38Z');
+  const names = ['20260825_233604', '20261129_172340', '20261129_191546', '20261129_213738', 'latest', '.lock', '.inprogress-x', 'lost+found'];
+  assert.deepEqual(planPrune(names, 2, '20261129_213738'), ['20260825_233604', '20261129_172340']);
+  assert.deepEqual(planPrune(names, 14, '20261129_213738'), []);
+  // "latest" is never pruned, even if it is somehow not the newest.
+  assert.deepEqual(planPrune(names, 1, '20260825_233604'), ['20261129_172340', '20261129_191546']);
+});
+
+test('reads rsync --stats', () => {
+  const out = `Number of files: 52,310 (reg: 50,000, dir: 2,310)
+Number of created files: 12
+Number of regular files transferred: 12
+Total file size: 215,975,616,011 bytes
+Total transferred file size: 115,123,456 bytes
+`;
+  assert.deepEqual(parseRsyncStats(out), { files: 12, totalBytes: 215975616011, addedBytes: 115123456 });
+});
+
+test('0.1 state becomes job "supabase", and runs are kept per snapshot', () => {
+  const old = { firstStartAt: 'a', lastSuccessAt: 'b', alertedAt: 'c', backup: { ok: true, startedAt: 's' }, drill: { ok: true }, r2Gone: {} };
+  const s = migrateState(old);
+  assert.deepEqual(s.jobs.supabase, { addedAt: 'a', lastAttemptAt: 's', backup: { ok: true, startedAt: 's' }, lastSuccessAt: 'b', alertedAt: 'c' });
+  assert.equal(s.backup, undefined);
+  assert.deepEqual(s.drill, { ok: true });
+  assert.deepEqual(migrateState(s), s);
+  const next = recordRun(s, 'immich', { ok: true, finishedAt: 'f', snapshot: '20261211_033000', addedBytes: 5, totalBytes: 10 });
+  assert.deepEqual(next.jobs.immich.runs, { '20261211_033000': { addedBytes: 5, totalBytes: 10 } });
+  assert.equal(next.jobs.immich.lastSuccessAt, 'f');
+  const failed = recordRun(next, 'immich', { ok: false, finishedAt: 'g', error: 'x' });
+  assert.equal(failed.jobs.immich.lastSuccessAt, 'f');
+  assert.equal(failed.jobs.immich.backup.error, 'x');
 });
 
 test('R2 keeps a file until it has been gone locally for 30 days', () => {

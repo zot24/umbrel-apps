@@ -9,6 +9,8 @@
 # read-only role (pg_read_all_data, BYPASSRLS, default_transaction_read_only).
 # The fake R2 is MinIO behind the same gateway, which applies R2's 30-day
 # bucket lock: no overwrite, no delete of objects younger than 30 days.
+# fakefs holds a fake /Apps (an Immich upload folder, root-owned as on an
+# Umbrel) and a fake external drive, which Lifeboat sees as a mount point.
 x-jwt-secret: &jwt-secret fake-jwt-secret-for-the-local-proof-only-0000
 
 services:
@@ -139,10 +141,20 @@ services:
       APP_PROXY_HOST: browser
     volumes:
       - lifeboat-data:/data
+      - fake-apps:/umbrel/apps:ro
+      - fake-drive:/umbrel/external/backup
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:7746/healthz"]
       interval: 3s
       retries: 40
+
+  fakefs:
+    image: postgres:17-alpine@sha256:266d3c257594e195b309ae9d1805e54c788f1d7b375f56bf6c367aac6c917e7b
+    command: ["sleep", "infinity"]
+    init: true
+    volumes:
+      - fake-apps:/apps
+      - fake-drive:/drive
 
   browser:
     image: mcr.microsoft.com/playwright:v1.56.1-noble@sha256:f1e7e01021efd65dd1a2c56064be399f3e4de00fd021ac561325f2bfbb2b837a
@@ -151,3 +163,5 @@ services:
 
 volumes:
   lifeboat-data:
+  fake-apps:
+  fake-drive:

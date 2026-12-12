@@ -1,0 +1,12 @@
+{
+  "name": "lifeboat",
+  "private": true,
+  "type": "module",
+  "description": "Backup jobs for an Umbrel: a source plugin and a destination plugin per job",
+  "scripts": {
+    "test": "node --test lib.test.mjs ../test/readonly-check.test.mjs"
+  },
+  "dependencies": {
+    "yaml": "2.9.1"
+  }
+}
