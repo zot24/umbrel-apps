@@ -29,7 +29,8 @@ const writes = {
   'rclone run against the source': ['source.mjs', 'export function dumpRoles', "export const wipe = () => run('rclone', ['delete', 'x'], { env: readOnlyEnv });\nexport function dumpRoles"],
   'psql outside the read-only session': ['source.mjs', "`--file=${file}`], { env: readOnlyEnv });", "`--file=${file}`], {});"],
   'a write query': ['source.mjs', "select('select id from storage.buckets order by id')", "select('delete from storage.objects')"],
-  'a source setting in another file': ['lib.mjs', "const DATA = '/data';", "const DATA = '/data';\nconst sneaky = setting('LIFEBOAT_SUPABASE_URL');"],
+  'a source setting in another file': ['lib.mjs', "const TMP = `${DATA}/tmp`;", "const TMP = `${DATA}/tmp`;\nconst sneaky = setting('LIFEBOAT_SUPABASE_URL');"],
+  'a source setting in a plugin': ['plugins.mjs', "const RESTIC_PASSWORD = setting('LIFEBOAT_RESTIC_PASSWORD');", "const RESTIC_PASSWORD = setting('LIFEBOAT_RESTIC_PASSWORD');\nconst sneaky = setting('LIFEBOAT_PG_URL');"],
   'child processes inheriting settings': ['util.mjs', ".filter(([k]) => !k.startsWith('LIFEBOAT_'))", ''],
   'a network module in source.mjs': ['source.mjs', "import { run, setting } from './util.mjs';", "import { run, setting } from './util.mjs';\nimport https from 'node:https';"],
 };

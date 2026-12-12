@@ -26,6 +26,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: npm ci --prefix zot24-lifeboat/lifeboat --no-fund --no-audit
       - name: Unit tests and read-only check
         run: |
           node --test zot24-lifeboat/lifeboat/lib.test.mjs zot24-lifeboat/test/readonly-check.test.mjs
