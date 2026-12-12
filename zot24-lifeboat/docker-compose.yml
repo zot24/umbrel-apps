@@ -15,7 +15,7 @@ services:
   # The Supabase job's restic repository, storage mirror and restores live
   # in data/lifeboat.
   lifeboat:
-    image: ghcr.io/zot24/lifeboat:0.1.0@sha256:ca0344c13751594a47f51ac469796f8dc0240f34bb614b0b1e439f2dc05ae03f
+    image: ghcr.io/zot24/lifeboat:0.2.0@sha256:c1cf8b3231e06475c562977506f550ebc51389ffa598269e43853e3726ed418d
     restart: on-failure
     init: true
     stop_grace_period: 1m
