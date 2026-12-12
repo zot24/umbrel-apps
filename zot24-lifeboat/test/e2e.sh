@@ -166,7 +166,7 @@ inside lifeboat grep -q 'added by hand in the e2e test' /data/jobs.yml || fail "
 
 step "read-only proof"
 node test/readonly-check.mjs
-node --test lifeboat/lib.test.mjs test/readonly-check.test.mjs 2>&1 | grep -E '^# (pass|fail)'
+node --test --test-reporter=tap lifeboat/lib.test.mjs test/readonly-check.test.mjs 2>&1 | grep -E '^# (pass|fail)'
 dc exec -T gateway cat /tmp/requests.log > "$OUT/requests.log"
 echo "requests Lifeboat made, by side and method:"
 awk '{print $1, $2}' "$OUT/requests.log" | sort | uniq -c
