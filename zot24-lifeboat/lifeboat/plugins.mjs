@@ -1,7 +1,7 @@
 // Backup plugins. A job pairs one source (what to read) with one destination
 // (how and where to keep it):
 //
-//   source.prepare(cfg, ctx)        -> { paths: [absolute dirs to save], manifest }
+//   source.prepare(cfg, ctx)        -> { paths: [absolute dirs to save], exclude: [absolute files to skip], manifest }
 //   destination.save(cfg, prep, ctx) -> a summary of the new snapshot
 //   destination.list(cfg, ctx)       -> snapshots, newest first
 //
@@ -17,6 +17,9 @@ import * as source from './source.mjs';
 import { DATA, readState, updateState } from './state.mjs';
 import { childEnv, run, setting } from './util.mjs';
 
+// rsync and restic read * ? [ and \\ in a pattern as wildcards; a backslash
+// makes them match only themselves.
+export const escapeGlob = (s) => s.replace(/[*?[\\]/g, '\\$&');
 const sum = (values) => [...values].reduce((a, b) => a + b, 0);
 const rootIn = (virtual, roots) => roots.includes(splitVirtual(virtual)?.root);
 const isNameList = (v) => Array.isArray(v) && v.length > 0 && v.every((p) => typeof p === 'string' && p && !p.split('/').some((s) => s === '' || s === '.' || s === '..'));
@@ -59,10 +62,22 @@ const supabase = {
 // Folders: any set of folders under one base. The Immich preset is the
 // folders Immich's docs say to back up (library, upload, profile, and its
 // own nightly database dumps in backups); thumbnails and transcoded videos
-// are left out because Immich can make them again.
+// are left out because Immich can make them again. Immich keeps 14 dumps of
+// about the same size, and each is a new file, so no snapshot can link it to
+// the last one: saving only the newest keeps one per snapshot.
 export const PRESETS = {
-  immich: { base: '/Apps/immich/data/upload', paths: ['library', 'upload', 'backups', 'profile'] },
+  immich: { base: '/Apps/immich/data/upload', paths: ['library', 'upload', 'backups', 'profile'], newestOnly: ['backups'] },
 };
+
+// Of the files directly in a folder ({name, mtimeMs}), the names to skip so
+// only the newest is saved. Hidden files (Immich's .immich marker) are always
+// saved, and a file still being written (*.tmp) is never the newest.
+export function olderFiles(files) {
+  const visible = files.filter((f) => !f.name.startsWith('.'));
+  const newest = visible.filter((f) => !f.name.endsWith('.tmp'))
+    .reduce((a, f) => (!a || f.mtimeMs > a.mtimeMs || (f.mtimeMs === a.mtimeMs && f.name > a.name) ? f : a), null);
+  return visible.filter((f) => f !== newest).map((f) => f.name).sort();
+}
 
 const folders = {
   label: 'Folders',
@@ -71,11 +86,14 @@ const folders = {
     if (!rootIn(cfg.base, SOURCE_ROOTS)) errors.push(`base must be a folder under ${SOURCE_ROOTS.join(', ')}`);
     if (!isNameList(cfg.paths)) errors.push('paths must list one or more folders inside base');
     else if (new Set(cfg.paths.map((p) => path.posix.basename(p))).size !== cfg.paths.length) errors.push('two paths end in the same folder name');
+    if (cfg.newestOnly !== undefined && !(isNameList(cfg.newestOnly) && isNameList(cfg.paths) && cfg.newestOnly.every((p) => cfg.paths.includes(p)))) {
+      errors.push('newestOnly must list folders that are also in paths');
+    }
     return errors;
   },
   missing: () => [],
   places: (cfg) => (rootIn(cfg.base, SOURCE_ROOTS) && isNameList(cfg.paths) ? cfg.paths.map((p) => toSystem(`${cfg.base}/${p}`)) : []),
-  describe: (cfg) => `${cfg.base}/{${cfg.paths.join(',')}}`,
+  describe: (cfg) => `${cfg.base}/{${cfg.paths.join(',')}}${cfg.newestOnly?.length ? ` (newest file only in ${cfg.newestOnly.join(', ')})` : ''}`,
   async prepare(cfg, { step }) {
     step('checking folders');
     assertDriveMounted(cfg.base);
@@ -86,7 +104,16 @@ const folders = {
       if (!st?.isDirectory()) throw new Error(`source folder missing: ${cfg.base}/${p}`);
       paths.push(dir);
     }
-    return { paths, manifest: { takenAt: new Date().toISOString(), base: cfg.base, folders: cfg.paths } };
+    const exclude = [];
+    for (const p of cfg.newestOnly ?? []) {
+      const dir = toSystem(`${cfg.base}/${p}`);
+      const files = [];
+      for (const e of await readdir(dir, { withFileTypes: true })) {
+        if (e.isFile()) files.push({ name: e.name, mtimeMs: (await stat(`${dir}/${e.name}`)).mtimeMs });
+      }
+      exclude.push(...olderFiles(files).map((name) => `${dir}/${name}`));
+    }
+    return { paths, exclude, manifest: { takenAt: new Date().toISOString(), base: cfg.base, folders: cfg.paths, skipped: exclude.length } };
   },
 };
 
@@ -233,7 +260,7 @@ const resticDestination = {
   },
   place: (cfg) => (rootIn(cfg.repo, DESTINATION_ROOTS) ? resticRepo(cfg) : null),
   describe: (cfg) => `restic ${cfg.repo}${cfg.r2 ? ' + R2' : ''}`,
-  async save(cfg, { paths }, { step }) {
+  async save(cfg, { paths, exclude = [] }, { step }) {
     assertDriveMounted(cfg.repo);
     const repo = resticRepo(cfg);
     step('saving snapshot');
@@ -243,7 +270,7 @@ const resticDestination = {
       if (cfg.r2 && (await listR2()).has('config')) await rclone(['copy', R2_REMOTE, repo, ...REPO_FILES.flatMap((f) => ['--include', f])]);
       else await restic(resticLocal(repo), ['init']);
     }
-    const { stdout } = await restic(resticLocal(repo), ['backup', '--json', '--quiet', '--host', 'lifeboat', '--tag', 'lifeboat', ...paths]);
+    const { stdout } = await restic(resticLocal(repo), ['backup', '--json', '--quiet', '--host', 'lifeboat', '--tag', 'lifeboat', ...exclude.flatMap((f) => ['--exclude', escapeGlob(f)]), ...paths]);
     const summary = stdout.trim().split('\n').map((l) => JSON.parse(l)).find((m) => m.message_type === 'summary');
     const snapshot = summary.snapshot_id;
 
@@ -375,7 +402,7 @@ const snapshotsDestination = {
   missing: () => [],
   place: (cfg) => (rootIn(cfg.path, DESTINATION_ROOTS) ? toSystem(cfg.path) : null),
   describe: (cfg) => `${cfg.path} (keep ${cfg.keep ?? 14})`,
-  async save(cfg, { paths }, { step }) {
+  async save(cfg, { paths, exclude = [] }, { step }) {
     assertDriveMounted(cfg.path);
     const dest = toSystem(cfg.path);
     const keep = cfg.keep ?? 14;
@@ -394,7 +421,8 @@ const snapshotsDestination = {
       const totals = { files: 0, totalBytes: 0, addedBytes: 0 };
       for (const dir of paths) {
         step(`copying ${path.basename(dir)}`);
-        const { stdout } = await run('rsync', ['-a', '--delete', '--stats', ...(base ? [`--link-dest=${base}`] : []), dir, `${work}/`]);
+        const skip = exclude.filter((f) => f.startsWith(`${dir}/`)).map((f) => `--exclude=/${path.basename(dir)}/${escapeGlob(f.slice(dir.length + 1))}`);
+        const { stdout } = await run('rsync', ['-a', '--delete', '--stats', ...skip, ...(base ? [`--link-dest=${base}`] : []), dir, `${work}/`]);
         const s = parseRsyncStats(stdout);
         for (const k of Object.keys(totals)) totals[k] += s[k];
       }

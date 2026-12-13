@@ -8,7 +8,7 @@ import test from 'node:test';
 const dir = mkdtempSync(`${tmpdir()}/lifeboat-test-`);
 process.env.LIFEBOAT_CONFIG_FILE = `${dir}/jobs.yml`;
 const { isDue, lastSlot, nextSlot, parseConfig, upsertJob, deleteJob, loadConfig, initialConfig } = await import('./jobs.mjs');
-const { R2_MIN_AGE, countCopyRows, parseRsyncStats, planPrune, planR2Deletes, snapshotName, snapshotTime } = await import('./plugins.mjs');
+const { R2_MIN_AGE, countCopyRows, escapeGlob, olderFiles, parseRsyncStats, planPrune, planR2Deletes, snapshotName, snapshotTime, sources } = await import('./plugins.mjs');
 const { assertDriveMounted, mountPoints, splitVirtual, toSystem } = await import('./paths.mjs');
 const { migrateState } = await import('./state.mjs');
 const { recordRun } = await import('./lib.mjs');
@@ -131,6 +131,24 @@ test('snapshot names match immich-backup.sh, and retention keeps the newest', ()
   assert.deepEqual(planPrune(names, 14, '20261129_213738'), []);
   // "latest" is never pruned, even if it is somehow not the newest.
   assert.deepEqual(planPrune(names, 1, '20260825_233604'), ['20261129_172340', '20261129_191546']);
+});
+
+test('newestOnly saves only the newest file, never a hidden or unfinished one', () => {
+  const dump = (d, mtimeMs) => ({ name: `immich-db-backup-202612${d}T020000-v3.4.2-pg14.19.sql.gz`, mtimeMs });
+  assert.deepEqual(olderFiles([{ name: '.immich', mtimeMs: 9 }, dump(11, 1), dump(13, 3), dump(12, 2)]), [dump(11).name, dump(12).name]);
+  // A dump still being written is skipped, and the last finished one is saved.
+  assert.deepEqual(olderFiles([dump(12, 2), { name: `${dump(13).name}.tmp`, mtimeMs: 3 }]), [`${dump(13).name}.tmp`]);
+  // Same time: the later name wins.
+  assert.deepEqual(olderFiles([dump(13, 5), dump(12, 5)]), [dump(12).name]);
+  assert.deepEqual(olderFiles([{ name: '.immich', mtimeMs: 1 }]), []);
+  assert.equal(escapeGlob('a*b?[c]\\d'), 'a\\*b\\?\\[c]\\\\d');
+
+  const folders = (extra) => sources.folders.validate({ base: '/Apps/immich/data/upload', paths: ['library', 'backups'], ...extra });
+  assert.deepEqual(folders({ newestOnly: ['backups'] }), []);
+  assert.deepEqual(folders({}), []);
+  assert.match(folders({ newestOnly: ['thumbs'] }).join(), /newestOnly must list folders that are also in paths/);
+  assert.match(folders({ newestOnly: 'backups' }).join(), /newestOnly/);
+  assert.match(sources.folders.describe({ base: '/Apps/x', paths: ['a', 'b'], newestOnly: ['b'] }), /newest file only in b/);
 });
 
 test('reads rsync --stats', () => {

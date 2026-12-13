@@ -3,7 +3,7 @@ id: zot24-lifeboat
 name: Lifeboat
 icon: https://raw.githubusercontent.com/zot24/umbrel-apps-gallery/main/zot24-lifeboat/icon.svg
 category: developer
-version: "0.2.0"
+version: "0.2.1"
 tagline: Scheduled backups of your Umbrel's apps, photos and Supabase projects, to an external drive or R2
 description: >-
   Lifeboat runs backup jobs on a schedule. Each job reads one source and saves
@@ -35,11 +35,10 @@ description: >-
   For Supabase, restore is one button or one command, and a drill restores
   into a scratch Postgres and checks every table's row count and every file.
 releaseNotes: >-
-  Lifeboat now runs backup jobs. Each job pairs a source (app folders, an
-  Immich preset, or Supabase) with a destination (hard-linked plain-folder
-  snapshots on an external drive, or encrypted restic with an optional R2
-  copy). Jobs live in jobs.yml and can be edited from the page. An existing
-  Supabase setup carries on unchanged as the job "supabase".
+  Folder jobs can save only the newest file in a folder (newestOnly). The
+  Immich preset now uses it for Immich's database dumps, so each snapshot
+  holds one dump instead of all 14. Existing jobs are unchanged: add
+  "Save only the newest file in: backups" from the job's Edit form.
 developer: zot24
 website: https://github.com/zot24/umbrel-apps
 dependencies: []
