@@ -28,7 +28,8 @@ Each app folder has a README with its setup, its limits and how it works.
 | [Dockyard](zot24-dockyard/README.md) | `zot24-dockyard` | 8120 | An isolated Docker host on your Umbrel: a full Docker daemon in its own network namespace, apart from Umbrel's own Docker, to deploy and run your own containers. |
 | [Rustrak](zot24-rustrak/README.md) | `zot24-rustrak` | 8686 | Self-hosted error tracker for Sentry SDKs. SQLite on the app data volume. Its own login, so SDKs can post to the tile address. |
 | [Openship](zot24-openship/README.md) | `zot24-openship` | 3001 | The Openship deploy control plane (dashboard and API). It manages remote servers over SSH, and does not build or run apps on the Umbrel. |
-| [Lifeboat](zot24-lifeboat/README.md) | `zot24-lifeboat` | 7746 | Nightly encrypted backups of a Supabase project (database and Storage files), on the Umbrel and in Cloudflare R2, with one-button restore and restore drills. |
+| [Lifeboat](zot24-lifeboat/README.md) | `zot24-lifeboat` | 7746 | Scheduled backup jobs: app folders (with an Immich preset) or a Supabase project, to hard-linked plain-folder snapshots on an external drive or to encrypted restic with an optional Cloudflare R2 copy. |
+| [Drive Tools](zot24-drive-tools/README.md) | `zot24-drive-tools` | 7747 | Frees the space ext4 reserves for root (5% by default) on external drives, with one click. Only drives mounted in External; the container is not privileged. |
 | [Spines](zot24-spines/README.md) | `zot24-spines` | 8787 | A wall of open CD cases that play in the browser, and a shelf of books from Calibre-Web. Media stays read-only. Music starts at Downloads/music and can be changed on first open. |
 | [Workers](zot24-workerd/README.md) | `zot24-workerd` | 8790 | Your own Cloudflare Workers on the Umbrel, from the same code and `wrangler.toml`, with Durable Objects, cron triggers and secrets. Workers answer on port 8791, by hostname for the Cloudflare Tunnel app or at `/w/<name>/`. |
 

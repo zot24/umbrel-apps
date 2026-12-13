@@ -1,0 +1,35 @@
+services:
+  app_proxy:
+    environment:
+      APP_HOST: zot24-drive-tools_web_1
+      APP_PORT: 7747
+      PROXY_AUTH_ADD: "true"
+
+  # One small Python server (standard library) plus tune2fs from e2fsprogs-extra.
+  # Not privileged: the device rule lets it open block devices, and it makes
+  # the node for a drive mounted under External itself (mknod is in Docker's
+  # default capabilities). It sees External read-only, and only drives
+  # mounted directly in it are ever listed or changed.
+  web:
+    image: python:3.12-alpine@sha256:c4634f578a412db396771b61b064c6e546c9d6414c7fb5b1b05d5871f1885f7b
+    restart: on-failure
+    init: true
+    command: ["sh", "-c", "apk add --no-cache e2fsprogs-extra >/dev/null && exec python3 -u /app/server.py"]
+    device_cgroup_rules:
+      - "b *:* rwm"
+    volumes:
+      - ${APP_DATA_DIR}/server.py:/app/server.py:ro
+      # rslave: a drive plugged in after the app starts still shows up.
+      - type: bind
+        source: ${UMBREL_ROOT}/external
+        target: /umbrel/external
+        read_only: true
+        bind:
+          propagation: rslave
+          create_host_path: true
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:7747/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
