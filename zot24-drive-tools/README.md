@@ -8,7 +8,7 @@ does not give the `umbrel` user root. This app does it from a container.
 
 - **App ID**: `zot24-drive-tools`
 - **Port**: 7747 (behind the Umbrel login)
-- **Image**: `python:3.12-alpine`, with `e2fsprogs` installed when it starts
+- **Image**: `python:3.12-alpine`, with `e2fsprogs-extra` (tune2fs) installed when it starts
 
 ## What it can touch
 

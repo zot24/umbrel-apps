@@ -5,7 +5,7 @@ services:
       APP_PORT: 7747
       PROXY_AUTH_ADD: "true"
 
-  # One small Python server (standard library) plus tune2fs from e2fsprogs.
+  # One small Python server (standard library) plus tune2fs from e2fsprogs-extra.
   # Not privileged: the device rule lets it open block devices, and it makes
   # the node for a drive mounted under External itself (mknod is in Docker's
   # default capabilities). It sees External read-only, and only drives
@@ -14,7 +14,7 @@ services:
     image: python:3.12-alpine@sha256:c4634f578a412db396771b61b064c6e546c9d6414c7fb5b1b05d5871f1885f7b
     restart: on-failure
     init: true
-    command: ["sh", "-c", "apk add --no-cache e2fsprogs >/dev/null && exec python3 -u /app/server.py"]
+    command: ["sh", "-c", "apk add --no-cache e2fsprogs-extra >/dev/null && exec python3 -u /app/server.py"]
     device_cgroup_rules:
       - "b *:* rwm"
     volumes:
