@@ -1,0 +1,39 @@
+manifestVersion: 1.1
+id: zot24-drive-tools
+name: Drive Tools
+icon: https://raw.githubusercontent.com/zot24/umbrel-apps-gallery/main/zot24-drive-tools/icon.svg
+category: files
+version: "0.1.0"
+tagline: Free the space ext4 reserves on your external drives
+description: >-
+  ext4 keeps 5% of every drive for the system administrator, and no app can
+  use it. On a 2 TB backup drive that is 100 GB. Umbrel gives you no way to
+  change it, because doing so needs root.
+
+
+  Drive Tools lists the ext4 drives mounted in Umbrel's External folder,
+  with their size, free space and reserved space, and sets the reserved
+  space to 0%, 1%, 2% or the default 5% with one click (tune2fs -m). The
+  change is instant, works while the drive is in use, and does not touch
+  any files.
+
+
+  Only drives mounted in External are listed or changed, never the
+  Umbrel's own disk. The container is not privileged and sees External
+  read-only. The page is behind the Umbrel login.
+releaseNotes: >-
+  First release.
+developer: zot24
+website: https://github.com/zot24/umbrel-apps
+dependencies: []
+repo: https://github.com/zot24/umbrel-apps
+support: https://github.com/zot24/umbrel-apps/issues
+port: 7747
+gallery: []
+path: ""
+defaultUsername: ""
+defaultPassword: ""
+deterministicPassword: false
+torOnly: false
+submitter: zot24
+submission: ""

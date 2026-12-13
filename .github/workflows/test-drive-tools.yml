@@ -1,0 +1,97 @@
+name: Test drive-tools
+
+# Prove Drive Tools changes ext4's reserved space on a real, mounted drive
+# from its unprivileged container: start the app from its compose file,
+# then mount a loop-device ext4 under the fake External folder (as a drive
+# plugged in later), list it, set it to 0%, and read the superblock back on
+# the host. Also: bad requests are refused, and the runner's own disk (the
+# External folder itself is on it) is never listed.
+
+on:
+  pull_request:
+    paths:
+      - "zot24-drive-tools/**"
+      - ".github/workflows/test-drive-tools.yml"
+  push:
+    branches: [main]
+    paths:
+      - "zot24-drive-tools/**"
+      - ".github/workflows/test-drive-tools.yml"
+  workflow_dispatch:
+
+jobs:
+  reserve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      UMBREL_ROOT: /tmp/umbrel
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Start the app from its compose file
+        working-directory: zot24-drive-tools
+        run: |
+          set -euo pipefail
+          export APP_DATA_DIR="$PWD"
+          mkdir -p "$UMBREL_ROOT/external"
+          docker compose -f docker-compose.yml -f docker-compose.ci.yml up -d
+          for i in $(seq 1 60); do
+            curl -fsS http://127.0.0.1:7747/healthz >/dev/null && { echo "up"; exit 0; }
+            sleep 2
+          done
+          docker compose -f docker-compose.yml -f docker-compose.ci.yml logs
+          exit 1
+
+      - name: Plug in a drive, list it, free its reserved space
+        run: |
+          set -euo pipefail
+          api() { curl -sS -w '\n%{http_code}\n' "$@"; }
+
+          echo "== nothing is listed yet; the External folder's own disk is not a drive"
+          test "$(curl -fsS http://127.0.0.1:7747/api/drives)" = "[]"
+
+          truncate -s 512M /tmp/drive.img
+          mkfs.ext4 -q -L ci-drive /tmp/drive.img
+          LOOP=$(sudo losetup --show -f /tmp/drive.img)
+          sudo mkdir -p "$UMBREL_ROOT/external/ci-drive"
+          sudo mount "$LOOP" "$UMBREL_ROOT/external/ci-drive"
+          sudo tune2fs -l "$LOOP" | grep -E '^(Block count|Reserved block count):'
+
+          echo "== the drive plugged in after start is listed, at 5%"
+          curl -fsS http://127.0.0.1:7747/api/drives | tee /tmp/drives.json
+          python3 - <<'PY'
+          import json
+          d = json.load(open('/tmp/drives.json'))
+          assert [x['name'] for x in d] == ['ci-drive'], d
+          assert d[0]['reservedPercent'] == 5.0 and 'error' not in d[0], d
+          PY
+          curl -fsS -o /tmp/page.html http://127.0.0.1:7747/ && grep -q 'ci-drive' /tmp/page.html
+          BEFORE=$(df -B1 --output=avail "$UMBREL_ROOT/external/ci-drive" | tail -1)
+
+          echo "== refused: form post, unknown drive, odd percent"
+          api -X POST -d 'drive=ci-drive&percent=0' http://127.0.0.1:7747/api/reserve | tail -1 | grep -qx 415
+          api -X POST -H 'Content-Type: application/json' -d '{"drive":"nope","percent":0}' http://127.0.0.1:7747/api/reserve | tail -1 | grep -qx 404
+          api -X POST -H 'Content-Type: application/json' -d '{"drive":"ci-drive","percent":50}' http://127.0.0.1:7747/api/reserve | tail -1 | grep -qx 400
+          api -X POST -H 'Content-Type: application/json' -d '{"drive":"../..","percent":0}' http://127.0.0.1:7747/api/reserve | tail -1 | grep -qx 404
+          sudo tune2fs -l "$LOOP" | grep -qE '^Reserved block count: +[1-9]' || { echo "a refused request changed the drive"; exit 1; }
+
+          echo "== set to 0%"
+          api -X POST -H 'Content-Type: application/json' -d '{"drive":"ci-drive","percent":0}' http://127.0.0.1:7747/api/reserve | tee /tmp/set.txt
+          test "$(tail -1 /tmp/set.txt)" = 200
+          grep -q '"reservedPercent": 0' /tmp/set.txt
+          sudo tune2fs -l "$LOOP" | grep -E '^Reserved block count:' | tee /dev/stderr | grep -qE ': +0$'
+          AFTER=$(df -B1 --output=avail "$UMBREL_ROOT/external/ci-drive" | tail -1)
+          echo "free for apps: $BEFORE -> $AFTER bytes"
+          test "$AFTER" -gt "$BEFORE"
+
+          echo "== back to 5%"
+          api -X POST -H 'Content-Type: application/json' -d '{"drive":"ci-drive","percent":5}' http://127.0.0.1:7747/api/reserve | tail -1 | grep -qx 200
+          sudo tune2fs -l "$LOOP" | grep -qE '^Reserved block count: +[1-9]'
+          echo "all checks passed"
+
+      - name: Logs
+        if: always()
+        working-directory: zot24-drive-tools
+        run: APP_DATA_DIR="$PWD" docker compose -f docker-compose.yml -f docker-compose.ci.yml logs
