@@ -138,6 +138,8 @@ button.ghost { color: var(--text-muted); border-color: var(--line); }
         <label for="f-base">Base folder</label><input id="f-base" placeholder="/Apps/immich/data/upload">
         <div class="hint">An Umbrel path: /Apps/&lt;app&gt;/..., /Home/... or /External/&lt;drive&gt;/... (read only)</div>
         <label for="f-paths">Folders inside it, one per line</label><textarea id="f-paths" style="min-height: 96px" placeholder="library&#10;upload"></textarea>
+        <label for="f-newest">Save only the newest file in, one per line (optional)</label><textarea id="f-newest" style="min-height: 48px" placeholder="backups"></textarea>
+        <div class="hint">For folders of dumps where each day's file is new, like Immich's backups: the older ones are left out of each snapshot. Hidden files are always saved.</div>
       </div>
       <div class="row">
         <div>
@@ -333,6 +335,7 @@ function fillForm(job) {
   $('f-src').value = job?.source.type ?? 'folders';
   $('f-base').value = job?.source.base ?? '';
   $('f-paths').value = (job?.source.paths ?? []).join('\n');
+  $('f-newest').value = (job?.source.newestOnly ?? []).join('\n');
   const preset = Object.entries(st.presets).find(([, p]) => p.base === job?.source.base && p.paths.join() === (job?.source.paths ?? []).join());
   $('f-preset').value = preset ? preset[0] : '';
   $('f-dst').value = job?.destination.type ?? 'snapshots';
@@ -357,6 +360,7 @@ function formJob() {
       ? { type: 'snapshots', path: $('f-dest').value.trim(), keep: Number($('f-keep').value) || 14 }
       : { type: 'restic', repo: $('f-dest').value.trim(), ...($('f-r2').checked && { r2: true }) },
   };
+  if (src === 'folders' && lines($('f-newest').value).length) job.source.newestOnly = lines($('f-newest').value);
   if (!$('f-enabled').checked) job.enabled = false;
   if (!job.name) delete job.name;
   // Settings the form has no field for are kept as they are in jobs.yml.
@@ -370,6 +374,7 @@ $('f-preset').onchange = () => {
   if (!p) return;
   $('f-base').value = p.base;
   $('f-paths').value = p.paths.join('\n');
+  $('f-newest').value = (p.newestOnly ?? []).join('\n');
   if (!$('f-name').value) $('f-name').value = 'Immich photos';
   if (!$('f-id').value) $('f-id').value = 'immich';
 };

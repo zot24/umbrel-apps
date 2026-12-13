@@ -5,7 +5,7 @@ Scheduled backup jobs for an Umbrel. Each job reads one **source** and saves it 
 
 | Source | What it reads |
 |---|---|
-| `folders` | Folders of any app (`/Apps/...`), the Home folder (`/Home/...`) or a drive (`/External/...`), read-only. The page has an **Immich** preset. |
+| `folders` | Folders of any app (`/Apps/...`), the Home folder (`/Home/...`) or a drive (`/External/...`), read-only. `newestOnly` lists folders where only the newest file is saved. The page has an **Immich** preset. |
 | `supabase` | One Supabase project: a `pg_dump` of the database and every Storage file, read-only. |
 
 | Destination | How it keeps it |
@@ -34,6 +34,7 @@ jobs:
       type: folders
       base: /Apps/immich/data/upload
       paths: [library, upload, backups, profile]
+      newestOnly: [backups]        # only the latest of Immich's 14 database dumps
     destination:
       type: snapshots
       path: /External/backup/backup-umbrel-immich
@@ -60,6 +61,12 @@ carries on its history, and the two never run at once. The Immich preset copies 
 [Immich's docs](https://immich.app/docs/administration/backup-and-restore/) say to back up,
 including the database dumps Immich writes to `backups` every night. Thumbnails and
 transcoded videos are left out because Immich can make them again.
+
+Immich keeps 14 database dumps, and each night's is a new file of about the same size, so a
+snapshot can never hard-link it to the previous one. With `newestOnly: [backups]` (set by the
+preset) each snapshot saves only the newest finished dump, plus hidden files like Immich's
+`.immich` marker; a dump still being written (`*.tmp`) is skipped. The older dumps are still
+in the snapshots taken on their own nights.
 
 ## Secrets: `.env`
 

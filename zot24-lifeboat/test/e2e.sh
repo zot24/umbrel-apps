@@ -91,6 +91,10 @@ drive '
   head -c 2000000 /dev/urandom > $u/library/admin/2026/11/IMG_0002.heic
   echo uploading > $u/upload/x/part.jpg
   echo dump > $u/backups/immich-db-backup-20261211T020000-v3.4.2-pg14.19.sql.gz
+  echo older > $u/backups/immich-db-backup-20261210T020000-v3.4.2-pg14.19.sql.gz
+  touch -d "2026-12-10 02:00" $u/backups/immich-db-backup-20261210T020000-v3.4.2-pg14.19.sql.gz
+  echo half > $u/backups/immich-db-backup-20261212T020000-v3.4.2-pg14.19.sql.gz.tmp
+  echo marker > $u/backups/.immich
   echo avatar > $u/profile/admin/me.jpg
   echo regenerable > $u/thumbs/x/t.webp
   d=/drive/backup-umbrel-immich
@@ -102,7 +106,7 @@ drive '
 '
 
 step "add the Immich job from the page's API"
-IMMICH='{"job":{"id":"immich","name":"Immich photos","schedule":"19:30","source":{"type":"folders","base":"/Apps/immich/data/upload","paths":["library","upload","backups","profile"]},"destination":{"type":"snapshots","path":"/External/backup/backup-umbrel-immich","keep":3}}}'
+IMMICH='{"job":{"id":"immich","name":"Immich photos","schedule":"19:30","source":{"type":"folders","base":"/Apps/immich/data/upload","paths":["library","upload","backups","profile"],"newestOnly":["backups"]},"destination":{"type":"snapshots","path":"/External/backup/backup-umbrel-immich","keep":3}}}'
 api /api/jobs "$IMMICH"
 if api /api/jobs '{"job":{"id":"Bad Id","schedule":"3am","source":{"type":"folders","base":"/etc","paths":["x"]},"destination":{"type":"snapshots","path":"/Apps/x"}}}' > "$OUT/bad-job.json" 2>&1; then fail "an invalid job was accepted"; fi
 grep -q 'schedule must be' "$OUT/bad-job.json" || fail "invalid job refused for the wrong reason: $(cat "$OUT/bad-job.json")"
@@ -116,6 +120,10 @@ D=/drive/backup-umbrel-immich
 drive "test \"\$(readlink $D/latest)\" = $S1" || fail "latest does not point at $S1"
 drive "test -f $D/$S1/backups/immich-db-backup-20261211T020000-v3.4.2-pg14.19.sql.gz && test -f $D/$S1/profile/admin/me.jpg && test -f $D/$S1/upload/x/part.jpg" || fail "a folder is missing from $S1"
 drive "test ! -e $D/$S1/thumbs && test ! -e $D/$S1/encoded-video" || fail "thumbnails were copied"
+drive "ls -A $D/$S1/backups" | tee "$OUT/immich1-backups.txt"
+test "$(tr '\n' ' ' < "$OUT/immich1-backups.txt")" = ".immich immich-db-backup-20261211T020000-v3.4.2-pg14.19.sql.gz " || fail "backups should hold only .immich and the newest finished dump"
+grep -q '"skipped": 2' "$OUT/immich1.json" || fail "the run should report 2 skipped dumps"
+echo "only the newest database dump was saved"
 drive "test \$(stat -c %i $D/$S1/library/admin/2026/11/IMG_0001.jpg) = \$(stat -c %i $D/20260101_000000/library/admin/2026/11/IMG_0001.jpg)" || fail "IMG_0001 was copied again instead of linked"
 echo "IMG_0001 is a hard link to the script's snapshot"
 
@@ -156,12 +164,15 @@ cat >> "$OUT/jobs.yml" <<'YAML'
   # added by hand in the e2e test
   - id: immich-restic
     schedule: "05:00"
-    source: { type: folders, base: /Apps/immich/data/upload, paths: [library, backups] }
+    source: { type: folders, base: /Apps/immich/data/upload, paths: [library, backups], newestOnly: [backups] }
     destination: { type: restic, repo: /External/backup/immich-restic }
 YAML
 api /api/config "$(node -e 'console.log(JSON.stringify({ text: require("fs").readFileSync(process.argv[1], "utf8") }))' "$OUT/jobs.yml")"
 lb backup immich-restic | tee "$OUT/immich-restic.json"
 lb snapshots immich-restic | grep -q '"short"' || fail "no restic snapshot for immich-restic"
+inside lifeboat sh -c 'RESTIC_PASSWORD="$LIFEBOAT_RESTIC_PASSWORD" restic -r /umbrel/external/backup/immich-restic ls latest' > "$OUT/immich-restic-ls.txt"
+grep -q 'immich-db-backup-20261211T' "$OUT/immich-restic-ls.txt" && grep -q '/backups/.immich' "$OUT/immich-restic-ls.txt" || fail "restic is missing the newest dump or .immich"
+if grep -q 'immich-db-backup-20261210T\|\.tmp' "$OUT/immich-restic-ls.txt"; then fail "restic saved an older or unfinished dump"; fi
 inside lifeboat grep -q 'added by hand in the e2e test' /data/jobs.yml || fail "the hand-written comment was lost"
 
 step "read-only proof"
