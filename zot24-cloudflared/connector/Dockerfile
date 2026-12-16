@@ -2,7 +2,7 @@
 # update-bin.sh has a checksum-verified newer one on the data volume.
 # The digest is the multi-arch index. update-cloudflared.yml republishes
 # our image hourly so a fresh install does not start years behind.
-FROM cloudflare/cloudflared:2026.12.0@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254 as cloudflared
+FROM cloudflare/cloudflared:2026.12.1@sha256:f982e967f083fdb1c6da08954f21e839e117c269f914ec84bfb364f944788cc7 as cloudflared
 
 # take the alpine image
 FROM alpine:3.18.4
