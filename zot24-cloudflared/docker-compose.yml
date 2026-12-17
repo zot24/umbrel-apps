@@ -13,7 +13,7 @@ services:
     # update-cloudflared.yml (upstream cloudflared releases). Umbrel rejects
     # an image with no digest, so the app will not install until one of
     # those workflows has pushed this line.
-    image: ghcr.io/zot24/cloudflared:1.1.8@sha256:1be6c08e3b03b6c1c3ab7c937f2cb50e3131aee2841d8fee0a9e75a7c46cf8d4
+    image: ghcr.io/zot24/cloudflared:1.1.9@sha256:0c0189adc8631ac70b1518e5caf1bbbc61568770522adff6b3b6837c520a5846
     restart: on-failure
     stop_grace_period: 1s
     depends_on:
@@ -27,7 +27,7 @@ services:
       CLOUDFLARED_EXTRA_ARGS_FILE: /app/data/extra_args
 
   connector:
-    image: ghcr.io/zot24/cloudflared-connector:1.1.8-cf.2026.12.1@sha256:e8cec3bfe114b046d7e3dc2184efa7ffd1267aec397032a005769b11bb9ac7e7
+    image: ghcr.io/zot24/cloudflared-connector:1.1.9-cf.2026.12.2@sha256:a90de49edd6727e6cdfa90c301c94f88184c07483582fe5e9f219fa2dee74cda
     restart: on-failure
     stop_grace_period: 3s
     volumes:
