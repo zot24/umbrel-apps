@@ -322,8 +322,8 @@ function syncForm() {
   $('dst-keep-wrap').classList.toggle('hidden', restic);
   $('r2-wrap').classList.toggle('hidden', !restic);
   $('dst-hint').innerHTML = restic
-    ? 'A folder on a drive (/External/&lt;drive&gt;/...) or in the app (/Lifeboat/...). Encrypted with LIFEBOAT_RESTIC_PASSWORD from .env; keeps 7 daily, 4 weekly, 12 monthly and every yearly snapshot.'
-    : 'A folder on a drive: /External/&lt;drive&gt;/... Lifeboat writes nothing while that drive is unplugged.';
+    ? 'A folder on a drive (/External/&lt;drive&gt;/...), on a network share added in Files (/Network/&lt;device&gt;/&lt;share&gt;/...) or in the app (/Lifeboat/...). Lifeboat writes nothing while the drive or share is offline. Encrypted with LIFEBOAT_RESTIC_PASSWORD from .env; keeps 7 daily, 4 weekly, 12 monthly and every yearly snapshot.'
+    : 'A folder on a drive: /External/&lt;drive&gt;/... Lifeboat writes nothing while that drive is unplugged. To save to a network share, use Encrypted (restic).';
 }
 
 function fillForm(job) {

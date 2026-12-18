@@ -22,6 +22,10 @@ import { childEnv, run, setting } from './util.mjs';
 export const escapeGlob = (s) => s.replace(/[*?[\\]/g, '\\$&');
 const sum = (values) => [...values].reduce((a, b) => a + b, 0);
 const rootIn = (virtual, roots) => roots.includes(splitVirtual(virtual)?.root);
+const orList = (roots) => `${roots.slice(0, -1).join(', ')} or ${roots.at(-1)}`;
+// Snapshots hard-link unchanged files to the previous snapshot. Network shares
+// can't be trusted with hard links, so only restic may save to /Network.
+const SNAPSHOT_ROOTS = DESTINATION_ROOTS.filter((root) => root !== '/Network');
 const isNameList = (v) => Array.isArray(v) && v.length > 0 && v.every((p) => typeof p === 'string' && p && !p.split('/').some((s) => s === '' || s === '.' || s === '..'));
 
 // ---------------------------------------------------------------- sources
@@ -249,7 +253,7 @@ const resticDestination = {
   label: 'Encrypted (restic)',
   validate(cfg) {
     const errors = [];
-    if (!rootIn(cfg.repo, DESTINATION_ROOTS)) errors.push(`repo must be a folder under ${DESTINATION_ROOTS.join(' or ')}`);
+    if (!rootIn(cfg.repo, DESTINATION_ROOTS)) errors.push(`repo must be a folder under ${orList(DESTINATION_ROOTS)}`);
     if (cfg.r2 !== undefined && typeof cfg.r2 !== 'boolean') errors.push('r2 must be true or false');
     return errors;
   },
@@ -395,12 +399,12 @@ const snapshotsDestination = {
   label: 'Plain folders (snapshots)',
   validate(cfg) {
     const errors = [];
-    if (!rootIn(cfg.path, DESTINATION_ROOTS)) errors.push(`path must be a folder under ${DESTINATION_ROOTS.join(' or ')}`);
+    if (!rootIn(cfg.path, SNAPSHOT_ROOTS)) errors.push(`path must be a folder under ${orList(SNAPSHOT_ROOTS)}`);
     if (!(Number.isInteger(cfg.keep ?? 14) && (cfg.keep ?? 14) >= 1)) errors.push('keep must be a whole number of snapshots, at least 1');
     return errors;
   },
   missing: () => [],
-  place: (cfg) => (rootIn(cfg.path, DESTINATION_ROOTS) ? toSystem(cfg.path) : null),
+  place: (cfg) => (rootIn(cfg.path, SNAPSHOT_ROOTS) ? toSystem(cfg.path) : null),
   describe: (cfg) => `${cfg.path} (keep ${cfg.keep ?? 14})`,
   async save(cfg, { paths, exclude = [] }, { step }) {
     assertDriveMounted(cfg.path);

@@ -102,7 +102,7 @@ drive '
   cp -p $u/library/admin/2026/11/IMG_0001.jpg $d/20260101_000000/library/admin/2026/11/
   ln -sfn 20260101_000000 $d/latest
   touch $d/.lock
-  chown -R 1000:1000 /drive
+  chown -R 1000:1000 /drive /share
 '
 
 step "add the Immich job from the page's API"
@@ -174,6 +174,21 @@ inside lifeboat sh -c 'RESTIC_PASSWORD="$LIFEBOAT_RESTIC_PASSWORD" restic -r /um
 grep -q 'immich-db-backup-20261211T' "$OUT/immich-restic-ls.txt" && grep -q '/backups/.immich' "$OUT/immich-restic-ls.txt" || fail "restic is missing the newest dump or .immich"
 if grep -q 'immich-db-backup-20261210T\|\.tmp' "$OUT/immich-restic-ls.txt"; then fail "restic saved an older or unfinished dump"; fi
 inside lifeboat grep -q 'added by hand in the e2e test' /data/jobs.yml || fail "the hand-written comment was lost"
+
+step "an encrypted job can save to a network share, and never to one that is not connected"
+api /api/jobs '{"job":{"id":"offsite","schedule":"06:00","source":{"type":"folders","base":"/Apps/immich/data/upload","paths":["library"]},"destination":{"type":"restic","repo":"/Network/nas/Backup/immich"}}}' >/dev/null
+lb backup offsite | tee "$OUT/offsite.json"
+inside lifeboat sh -c 'RESTIC_PASSWORD="$LIFEBOAT_RESTIC_PASSWORD" restic -r /umbrel/network/nas/Backup/immich ls latest' > "$OUT/offsite-ls.txt"
+grep -q 'IMG_0001.jpg' "$OUT/offsite-ls.txt" || fail "the share's restic repo is missing IMG_0001.jpg"
+drive "test -f /share/immich/config" || fail "no restic repo on the share"
+api /api/jobs '{"job":{"id":"offline","schedule":"06:30","source":{"type":"folders","base":"/Apps/immich/data/upload","paths":["profile"]},"destination":{"type":"restic","repo":"/Network/nas/Offline/immich"}}}' >/dev/null
+if lb backup offline > "$OUT/offline.txt" 2>&1; then fail "a backup ran to a share that is not connected"; fi
+grep -q 'share "nas/Offline" is not connected' "$OUT/offline.txt" || fail "unexpected: $(cat "$OUT/offline.txt")"
+inside lifeboat test ! -e /umbrel/network/nas/Offline || fail "it created the folder anyway"
+if api /api/jobs '{"job":{"id":"plain-share","schedule":"07:00","source":{"type":"folders","base":"/Apps/immich/data/upload","paths":["profile"]},"destination":{"type":"snapshots","path":"/Network/nas/Backup/plain"}}}' > "$OUT/plain-share.txt" 2>&1; then fail "plain snapshots were allowed on a share"; fi
+api /api/jobs/offsite/delete '{}' >/dev/null
+api /api/jobs/offline/delete '{}' >/dev/null
+echo "network share: ok"
 
 step "read-only proof"
 node test/readonly-check.mjs

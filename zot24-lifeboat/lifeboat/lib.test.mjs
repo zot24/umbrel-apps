@@ -62,6 +62,9 @@ test('bad jobs are refused with every problem listed', () => {
   assert.match(bad('jobs: [{id: A, schedule: "3am", source: {type: x}, destination: {type: y}}]').join('\n'), /id must be.*\n.*schedule.*\n.*source.type.*\n.*destination.type/);
   assert.match(bad('timezone: Mars/Base\njobs: []').join(), /not a known time zone/);
   assert.match(bad(IMMICH.replace('/External/backup/backup-umbrel-immich', '/Apps/immich/data/upload/library/x')).join(), /path must be a folder under \/External or \/Lifeboat/);
+  assert.match(bad(IMMICH.replace('/External/backup/backup-umbrel-immich', '/Network/nas/Backup/immich')).join(), /path must be a folder under \/External or \/Lifeboat/);
+  assert.deepEqual(bad(`jobs:\n  - {id: n, schedule: "03:00", source: {type: folders, base: /Home, paths: [Photos]}, destination: {type: restic, repo: "/Network/nas/Backup (Umbrel)/photos"}}`), []);
+  assert.match(bad(`jobs:\n  - {id: n, schedule: "03:00", source: {type: folders, base: /Home, paths: [Photos]}, destination: {type: restic, repo: /etc/x}}`).join(), /repo must be a folder under \/External, \/Network or \/Lifeboat/);
   assert.match(bad(IMMICH.replace('/External/backup/backup-umbrel-immich', '/Lifeboat/../x')).join(), /path must be a folder/);
   assert.match(bad(IMMICH.replace('[library, upload, backups, profile]', '[library, ../../etc]')).join(), /paths must list/);
   assert.match(bad(IMMICH.replace('[library, upload, backups, profile]', '[a/library, b/library]')).join(), /same folder name/);
@@ -109,6 +112,8 @@ test('Umbrel paths map onto the container mounts, and nothing escapes them', () 
   assert.equal(toSystem('/Apps/immich/data/upload'), '/umbrel/apps/immich/data/upload');
   assert.equal(toSystem('/External/backup/x/'), '/umbrel/external/backup/x');
   assert.equal(toSystem('/Lifeboat/repo'), '/data/repo');
+  assert.equal(toSystem('/Network/nas/Backup (Umbrel)/immich'), '/umbrel/network/nas/Backup (Umbrel)/immich');
+  assert.equal(splitVirtual('/Network/../etc'), null);
   assert.equal(splitVirtual('/External/../etc'), null);
   assert.equal(splitVirtual('/etc/passwd'), null);
   assert.equal(splitVirtual('relative/path'), null);
@@ -121,6 +126,13 @@ test('writes to an external drive need the drive mounted', () => {
   assert.doesNotThrow(() => assertDriveMounted('/External/My Drive/x', mounts));
   assert.throws(() => assertDriveMounted('/External/unplugged/x', mounts), /drive "unplugged" is not mounted/);
   assert.doesNotThrow(() => assertDriveMounted('/Lifeboat/repo', mounts));
+});
+
+test('writes to a network share need the share connected', () => {
+  const mounts = mountPoints('412 52 0:60 / /umbrel/network/nas/Backup\\040(Umbrel) rw,relatime shared:601 - cifs //nas/Backup\\040(Umbrel) rw\n');
+  assert.doesNotThrow(() => assertDriveMounted('/Network/nas/Backup (Umbrel)/immich', mounts));
+  assert.throws(() => assertDriveMounted('/Network/nas/Other/immich', mounts), /share "nas\/Other" is not connected/);
+  assert.throws(() => assertDriveMounted('/Network/nas', mounts), /pick a folder on a share/);
 });
 
 test('snapshot names match immich-backup.sh, and retention keeps the newest', () => {
