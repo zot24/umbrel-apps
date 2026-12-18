@@ -15,7 +15,8 @@ export const DEFAULT_TZ = process.env.TZ || 'UTC';
 
 const HEADER = `# Lifeboat backup jobs. Edit this file or use the app's page: both change it.
 # Paths are the ones Umbrel's Files app shows: /Apps/<app>/..., /Home/...,
-# /External/<drive>/... and /Lifeboat/... (this app's own data folder).
+# /External/<drive>/..., /Network/<device>/<share>/... and /Lifeboat/...
+# (this app's own data folder).
 # Secrets (passwords, keys) stay in the app's .env file, never here.
 `;
 

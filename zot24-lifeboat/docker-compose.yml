@@ -30,11 +30,18 @@ services:
       # the Home folder (/Home), both read-only.
       - ${UMBREL_ROOT}/app-data:/umbrel/apps:ro
       - ${UMBREL_ROOT}/home:/umbrel/home:ro
-      # Where jobs may write: external drives (/External). rslave makes a
-      # drive plugged in after the app started show up inside it too.
+      # Where jobs may write: external drives (/External) and network shares
+      # added in Files (/Network). rslave makes a drive plugged in, or a share
+      # added, after the app started show up inside it too.
       - type: bind
         source: ${UMBREL_ROOT}/external
         target: /umbrel/external
+        bind:
+          propagation: rslave
+          create_host_path: true
+      - type: bind
+        source: ${UMBREL_ROOT}/network
+        target: /umbrel/network
         bind:
           propagation: rslave
           create_host_path: true

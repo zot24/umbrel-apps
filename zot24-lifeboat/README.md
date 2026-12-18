@@ -11,7 +11,7 @@ Scheduled backup jobs for an Umbrel. Each job reads one **source** and saves it 
 | Destination | How it keeps it |
 |---|---|
 | `snapshots` | Plain folders on an external drive, one per run, hard-linked to the previous run, so unchanged files take no extra space. Open any snapshot in Files or on any computer. Keeps the newest `keep` (default 14). |
-| `restic` | An encrypted, deduplicated restic repository on a drive or in the app, optionally mirrored to Cloudflare R2. Keeps 7 daily, 4 weekly, 12 monthly and every yearly snapshot. |
+| `restic` | An encrypted, deduplicated restic repository on a drive, on a network share (another Umbrel or a NAS) or in the app, optionally mirrored to Cloudflare R2. Keeps 7 daily, 4 weekly, 12 monthly and every yearly snapshot. |
 
 - **App ID**: `zot24-lifeboat`
 - **Port**: 7746 (behind the Umbrel login)
@@ -45,12 +45,24 @@ jobs:
     schedule: "03:00"
     source: { type: supabase }     # its settings are in .env, below
     destination: { type: restic, repo: /Lifeboat/repo, r2: true }
+
+  # The same photos, encrypted, on a share of another Umbrel or a NAS
+  - id: immich-offsite
+    schedule: "20:30"
+    source:
+      type: folders
+      base: /Apps/immich/data/upload
+      paths: [library, upload, backups, profile]
+      newestOnly: [backups]
+    destination: { type: restic, repo: "/Network/<device>/<share>/immich" }
 ```
 
 Paths are the ones Umbrel's Files app shows: `/Apps/<app>/...`, `/Home/...`,
-`/External/<drive>/...`, and `/Lifeboat/...` for the app's own data folder. Sources are
-mounted read-only. Destinations must be on `/External` or `/Lifeboat`. A job whose destination
-is on a drive that is not plugged in fails instead of writing to the Umbrel's own disk. Also
+`/External/<drive>/...`, `/Network/<device>/<share>/...` for a share added in Files, and
+`/Lifeboat/...` for the app's own data folder. Sources are mounted read-only. Destinations must
+be on `/External`, `/Network` (restic only: snapshots need hard links) or `/Lifeboat`. A job
+whose destination is on a drive that is not plugged in, or a share that is not connected,
+fails instead of writing to the Umbrel's own disk. Also
 per job: `enabled: false` pauses it, and `staleAfterHours` (default 26) sets when it counts
 as overdue.
 
@@ -145,8 +157,9 @@ anywhere with the restic and R2 settings and `--from r2`.
   last ran, and runs them one at a time. A time missed while the Umbrel was off runs when
   Lifeboat is back. A new job waits for its first time.
 - **Mounts**: `${UMBREL_ROOT}/app-data` and `${UMBREL_ROOT}/home` read-only, and
-  `${UMBREL_ROOT}/external` read-write with `rslave` propagation, so a drive plugged in after
-  the app started is seen. A drive counts as plugged in only if it is a mount point.
+  `${UMBREL_ROOT}/external` and `${UMBREL_ROOT}/network` read-write with `rslave` propagation,
+  so a drive plugged in or a share added after the app started is seen. A drive or share counts
+  as connected only if it is a mount point.
 - **Supabase backup**: `pg_dumpall --roles-only` and `pg_dump -Fc` (all schemas except
   Supabase's internal ones), then a sign-in as the backup user and S3 `GET`s of every object
   into a local mirror, so later runs only fetch what changed. Both go into one restic snapshot.

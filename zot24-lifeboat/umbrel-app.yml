@@ -3,8 +3,8 @@ id: zot24-lifeboat
 name: Lifeboat
 icon: https://raw.githubusercontent.com/zot24/umbrel-apps-gallery/main/zot24-lifeboat/icon.svg
 category: developer
-version: "0.2.1"
-tagline: Scheduled backups of your Umbrel's apps, photos and Supabase projects, to an external drive or R2
+version: "0.2.2"
+tagline: Scheduled backups of your Umbrel's apps, photos and Supabase projects, to an external drive, a network share or R2
 description: >-
   Lifeboat runs backup jobs on a schedule. Each job reads one source and saves
   it to one destination, and you can mix them:
@@ -17,8 +17,9 @@ description: >-
 
   Destinations: plain folders on an external drive, where each snapshot is
   an ordinary folder you can open anywhere and unchanged files are hard
-  links, so they take no extra space; or an encrypted restic repository,
-  optionally mirrored to Cloudflare R2.
+  links, so they take no extra space; or an encrypted restic repository on a
+  drive or on a network share (another Umbrel or a NAS), optionally mirrored
+  to Cloudflare R2.
 
 
   Jobs are listed in a jobs.yml file in the app's data folder. Edit it by
@@ -27,7 +28,8 @@ description: >-
 
 
   Lifeboat only reads your apps' data: those folders are mounted read-only.
-  It writes nothing to a drive that is not plugged in. If a job has not
+  It writes nothing to a drive that is not plugged in or a share that is not
+  connected. If a job has not
   succeeded in 26 hours, the app's page and its home-screen widget show it,
   and an optional Slack webhook is called.
 
@@ -35,10 +37,10 @@ description: >-
   For Supabase, restore is one button or one command, and a drill restores
   into a scratch Postgres and checks every table's row count and every file.
 releaseNotes: >-
-  Folder jobs can save only the newest file in a folder (newestOnly). The
-  Immich preset now uses it for Immich's database dumps, so each snapshot
-  holds one dump instead of all 14. Existing jobs are unchanged: add
-  "Save only the newest file in: backups" from the job's Edit form.
+  Encrypted (restic) jobs can now save to a network share added in Files,
+  such as a folder shared by another Umbrel or a NAS: use a repo under
+  /Network/<device>/<share>/. Lifeboat writes nothing while the share is not
+  connected. Plain-folder snapshots still need an external drive.
 developer: zot24
 website: https://github.com/zot24/umbrel-apps
 dependencies: []
