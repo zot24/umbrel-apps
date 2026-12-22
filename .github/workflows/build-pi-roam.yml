@@ -125,15 +125,18 @@ jobs:
           echo "$LOGIN_RESP" | grep -q '"/_pi-roam/sign-in/owner/#'
           echo "Owner link mint OK"
 
-          # Verify headless Chromium + Playwright inside the container as node user
-          docker exec -u node pi-roam-smoke node -e '
-            import("playwright").then(async ({ chromium }) => {
+          # Verify headless Chromium + Playwright + full owner sign-in inside the container as node user
+          OWNER_PATH=$(echo "$LOGIN_RESP" | node -e 'const d = JSON.parse(require("fs").readFileSync(0,"utf8")); process.stdout.write(d.path);')
+          docker exec -u node -e "OWNER_PATH=$OWNER_PATH" pi-roam-smoke node -e '
+            (async () => {
+              const { chromium } = require("playwright");
               const browser = await chromium.launch({ headless: true });
               const page = await browser.newPage();
-              const resp = await page.goto("http://127.0.0.1:8799/", { waitUntil: "domcontentloaded" });
-              console.log("Playwright status:", resp.status(), "title:", await page.title());
+              const resp = await page.goto("http://127.0.0.1:8799" + process.env.OWNER_PATH, { waitUntil: "networkidle" });
+              await page.waitForURL("http://127.0.0.1:8799/", { timeout: 15000 });
+              console.log("Playwright signed-in status:", resp.status(), "url:", page.url(), "title:", await page.title());
               await browser.close();
-            });
+            })().catch((e) => { console.error(e); process.exit(1); });
           '
 
       - name: Build and push (main)
