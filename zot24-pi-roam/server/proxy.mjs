@@ -23,6 +23,11 @@ export function extractOwnerPath(output) {
   return match ? match[1] : null;
 }
 
+export function redactOwnerLinks(text) {
+  if (typeof text !== "string") return "";
+  return text.replace(/(\/_pi-roam\/sign-in\/owner\/#)[A-Za-z0-9_.-]+/g, "$1[redacted]");
+}
+
 export function isSameOrigin(originHeader, hostHeader) {
   if (!originHeader) return true;
   if (!hostHeader) return false;
@@ -31,6 +36,23 @@ export function isSameOrigin(originHeader, hostHeader) {
   } catch {
     return false;
   }
+}
+
+export function buildForwardHeaders(rawHeaders, internalHost = INTERNAL_HOST, internalPort = INTERNAL_PORT) {
+  const headers = {};
+  for (const [k, v] of Object.entries(rawHeaders)) {
+    const lower = k.toLowerCase();
+    // Chord refuses loopback requests carrying forwarded headers unless verified
+    // by a registered relay; strip proxy forwarding headers after our own
+    // same-origin check so Umbrel's app_proxy traffic is admitted locally.
+    if (lower === "forwarded" || lower.startsWith("x-forwarded-")) continue;
+    headers[k] = v;
+  }
+  headers.host = `${internalHost}:${internalPort}`;
+  if (headers.origin) {
+    headers.origin = `http://${internalHost}:${internalPort}`;
+  }
+  return headers;
 }
 
 function mintOwnerPath() {
@@ -111,7 +133,7 @@ function checkUpstream() {
       { host: INTERNAL_HOST, port: INTERNAL_PORT, path: "/", timeout: 3000 },
       (res) => {
         res.resume();
-        resolve(res.statusCode >= 100 && res.statusCode < 500);
+        resolve(res.statusCode >= 200 && res.statusCode < 400);
       }
     );
     req.on("error", () => resolve(false));
@@ -122,23 +144,17 @@ function checkUpstream() {
   });
 }
 
-function buildForwardHeaders(req) {
-  const headers = { ...req.headers };
-  const origHost = req.headers.host || "";
-  headers.host = `${INTERNAL_HOST}:${INTERNAL_PORT}`;
-  if (headers.origin) {
-    headers.origin = `http://${INTERNAL_HOST}:${INTERNAL_PORT}`;
-  }
-  if (origHost) {
-    headers["x-forwarded-host"] = origHost;
-  }
-  return headers;
-}
-
 export function startProxy() {
   const piProc = spawn("pi-roam", ["server", "--port", String(INTERNAL_PORT)], {
-    stdio: "inherit",
+    stdio: ["ignore", "pipe", "pipe"],
     env: process.env,
+  });
+
+  piProc.stdout.on("data", (chunk) => {
+    process.stdout.write(redactOwnerLinks(chunk.toString("utf8")));
+  });
+  piProc.stderr.on("data", (chunk) => {
+    process.stderr.write(redactOwnerLinks(chunk.toString("utf8")));
   });
 
   let shuttingDown = false;
@@ -222,7 +238,7 @@ export function startProxy() {
         port: INTERNAL_PORT,
         method: req.method,
         path: req.url,
-        headers: buildForwardHeaders(req),
+        headers: buildForwardHeaders(req.headers),
       },
       (upstreamRes) => {
         res.writeHead(upstreamRes.statusCode || 502, upstreamRes.headers);
@@ -248,7 +264,7 @@ export function startProxy() {
     }
 
     const upstreamSocket = net.connect(INTERNAL_PORT, INTERNAL_HOST, () => {
-      const headers = buildForwardHeaders(req);
+      const headers = buildForwardHeaders(req.headers);
       const rawLines = [`${req.method} ${req.url} HTTP/${req.httpVersion}`];
       for (const [k, v] of Object.entries(headers)) {
         if (Array.isArray(v)) {
