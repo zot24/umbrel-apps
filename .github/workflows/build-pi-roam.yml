@@ -139,6 +139,37 @@ jobs:
             })().catch((e) => { console.error(e); process.exit(1); });
           '
 
+          echo "--- Elyx plugin after first start"
+          for i in $(seq 1 60); do
+            if docker logs pi-roam-smoke 2>&1 | grep -q '^elyx: '; then break; fi
+            sleep 2
+          done
+          docker logs pi-roam-smoke 2>&1 | grep '^elyx: '
+          docker exec -u node -e HOME=/data pi-roam-smoke pi-roam plugin list | grep -E '\belyx\b'
+          docker exec -u node -e HOME=/data pi-roam-smoke pi-roam plugin list | grep -E '\belyx\b.*\bon\b'
+
+          echo "--- restart keeps Elyx"
+          docker restart pi-roam-smoke >/dev/null
+          for i in $(seq 1 60); do
+            if docker logs --since 1s pi-roam-smoke 2>&1 | grep -q '^elyx: '; then break; fi
+            sleep 2
+          done
+          sleep 3
+          docker exec -u node -e HOME=/data pi-roam-smoke pi-roam plugin list | grep -E '\belyx\b.*\bon\b'
+
+          echo "--- unexpected exit turns Elyx off on next start"
+          docker exec pi-roam-smoke sh -c 'kill -9 $(pgrep -f "pi-roam server" | head -n 1)' || true
+          sleep 3
+          docker start pi-roam-smoke >/dev/null || true
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8799/_umbrel/healthz >/dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:8799/_umbrel/healthz
+          sleep 8
+          docker logs pi-roam-smoke 2>&1 | grep '^elyx: ' | tail -n 4
+          docker exec -u node -e HOME=/data pi-roam-smoke pi-roam plugin list | grep -E '\belyx\b.*\boff\b'
+
       - name: Build and push (main)
         if: env.PUBLISH == 'true'
         uses: docker/build-push-action@v6
