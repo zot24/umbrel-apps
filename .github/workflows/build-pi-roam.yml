@@ -158,7 +158,10 @@ jobs:
           docker exec -u node -e HOME=/data pi-roam-smoke pi-roam plugin list | grep -E '\belyx\b.*\bon\b'
 
           echo "--- unexpected exit turns Elyx off on next start"
-          docker exec pi-roam-smoke sh -c 'kill -9 $(pgrep -f "pi-roam server" | head -n 1)' || true
+          docker top pi-roam-smoke -eo pid,args
+PID=$(docker top pi-roam-smoke -eo pid,args | awk '/pi-roam\/dist\/.*server|pi-roam server/ && !/awk/ {print $1; exit}')
+echo "killing pi-roam server pid $PID"
+kill -9 "$PID"
           sleep 3
           docker start pi-roam-smoke >/dev/null || true
           for i in $(seq 1 60); do
