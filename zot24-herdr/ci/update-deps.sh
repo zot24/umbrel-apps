@@ -73,6 +73,7 @@ doc = {
         "supabase": supabase,
         "grok": "install.sh (unpinned)",
         "kimi": "install.sh (unpinned)",
+        "agy": "install.sh (self-updating)",
         "gh": "apt (image rebuild)",
     },
     "note": "Volume CLIs upgrade on container start via bootstrap-agents.sh. Image pins (herdr-core/ttyd/moshi-hook) change only via this script + Build: Herdr.",

@@ -107,6 +107,21 @@ install_kimi() {
   fi
 }
 
+install_agy() {
+  # Google Antigravity CLI. The official installer puts `agy` in
+  # $HOME/.local/bin (/data/.local/bin, on the volume and on PATH) after a
+  # SHA-512 check. It refuses to run when agy is already there, because agy
+  # updates itself in the background, so only install when it is missing.
+  if [ -x /data/.local/bin/agy ]; then
+    log "agy present (self-updating): $(/data/.local/bin/agy --version 2>/dev/null | head -1)"
+    return 0
+  fi
+  log "install Antigravity CLI (official script) → /data/.local/bin/agy"
+  if ! curl -fsSL https://antigravity.google/cli/install.sh | HOME=/data bash; then
+    log "WARN: agy install failed (network). Retry later."
+  fi
+}
+
 install_pi() {
   # Pi coding-agent harness (pi.dev). Upstream recommends --ignore-scripts;
   # pi needs no postinstall. Lands in /data/.npm-global/bin/pi (on PATH).
@@ -135,12 +150,12 @@ install_gh_note() {
 # --- driver ------------------------------------------------------------------
 
 # HERDR_BOOTSTRAP_TOOLS controls the set. Space-separated tokens:
-#   claude codex grok kimi vercel supabase pi all
+#   claude codex grok kimi agy vercel supabase pi all
 # Default: all of the above (minus anything you strip).
 resolve_tools() {
   local raw="${HERDR_BOOTSTRAP_TOOLS:-all}"
   if [ "$raw" = "all" ]; then
-    echo "claude codex grok kimi vercel supabase pi"
+    echo "claude codex grok kimi agy vercel supabase pi"
     return
   fi
   echo "$raw"
@@ -161,6 +176,7 @@ main() {
       codex) install_codex ;;
       grok) install_grok ;;
       kimi) install_kimi ;;
+      agy) install_agy ;;
       pi) install_pi ;;
       vercel) install_vercel ;;
       supabase) install_supabase ;;
@@ -181,11 +197,11 @@ main() {
   fi
 
   log "done — versions:"
-  for bin in claude codex grok kimi vercel supabase pi gh hc node npm; do
+  for bin in claude codex grok kimi agy vercel supabase pi gh hc node npm; do
     if have "$bin"; then
       printf '  %-10s %s\n' "$bin" "$(command -v "$bin")" >&2
       case "$bin" in
-        claude|codex|grok|kimi|vercel|supabase|pi|gh|hc|node|npm)
+        claude|codex|grok|kimi|agy|vercel|supabase|pi|gh|hc|node|npm)
           "$bin" --version >/dev/null 2>&1 && "$bin" --version 2>&1 | head -1 | sed 's/^/    /' >&2 || true
           ;;
       esac

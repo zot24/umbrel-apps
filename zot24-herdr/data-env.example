@@ -5,7 +5,7 @@
 # --- bootstrap CLIs onto the persistent volume at start ---
 # HERDR_BOOTSTRAP_AGENTS=1
 # Tools (space-separated). Default when unset inside script: all
-#   claude codex grok kimi vercel supabase pi
+#   claude codex grok kimi agy vercel supabase pi
 # HERDR_BOOTSTRAP_TOOLS=all
 # Extra npm packages (optional):
 # HERDR_BOOTSTRAP_PACKAGES=some-npm-package

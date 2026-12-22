@@ -231,9 +231,9 @@ gosu "$RUN_USER" ttyd \
 
 # Optional agent/platform CLI bootstrap onto the persistent volume.
 # Set HERDR_BOOTSTRAP_AGENTS=1 in /data/.env to install Claude, Codex, Grok,
-# Kimi, Pi, Vercel, Supabase (see bootstrap-agents.sh / HERDR_BOOTSTRAP_TOOLS).
+# Kimi, Antigravity (agy), Pi, Vercel, Supabase (see bootstrap-agents.sh / HERDR_BOOTSTRAP_TOOLS).
 # Runs in the background, after sshd, herdr-core and ttyd are up: it upgrades
-# seven CLIs over npm and curl, which takes minutes (longer on a slow
+# eight CLIs over npm and curl, which takes minutes (longer on a slow
 # network), and run in the foreground it kept every port closed until it
 # finished, so the app looked dead after each update or restart. Agents that
 # are already installed keep working while it runs; an upgraded one is picked

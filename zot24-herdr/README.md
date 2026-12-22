@@ -234,6 +234,7 @@ in `/data/.env`.
 | **Codex** (OpenAI) | Bootstrap / npm `@openai/codex` | `codex` |
 | **Grok Build** (xAI) | Bootstrap via `https://x.ai/cli/install.sh` | `grok` |
 | **Kimi Code** (Moonshot) | Bootstrap via official script (npm fallback) | `kimi` |
+| **Antigravity CLI** (Google) | Bootstrap via `https://antigravity.google/cli/install.sh` (installed once, then updates itself) | `agy` |
 | **Pi** (pi.dev) | Bootstrap / npm `@earendil-works/pi-coding-agent` | `pi` |
 | **Vercel CLI** | Bootstrap / npm | `vercel` |
 | **Supabase CLI** | Bootstrap / npm | `supabase` |
@@ -249,7 +250,7 @@ In `/data/.env` (see `data-env.example`):
 ```bash
 HERDR_BOOTSTRAP_AGENTS=1
 # HERDR_BOOTSTRAP_TOOLS=all
-# # or a subset: claude codex grok kimi pi vercel supabase
+# # or a subset: claude codex grok kimi agy pi vercel supabase
 
 ANTHROPIC_API_KEY=…
 # XAI_API_KEY=…          # and/or GROK_DEPLOYMENT_KEY=
@@ -283,6 +284,8 @@ npm install -g supabase
 npm install -g @moonshot-ai/kimi-code
 # Grok
 curl -fsSL https://x.ai/cli/install.sh | GROK_BIN_DIR=/data/.grok/bin HOME=/data bash
+# Antigravity CLI (lands in /data/.local/bin/agy; sign in with `agy login`)
+curl -fsSL https://antigravity.google/cli/install.sh | HOME=/data bash
 
 ```
 
@@ -306,7 +309,7 @@ Everything lives under the app data volume mounted at `/data` (which is also
 | `/data/.npm-global/` | npm-installed CLIs (`claude`, `vercel`, `supabase`, …) |
 | `/data/.codex/` | Codex auth + config |
 | `/data/.grok/` | Grok Build CLI binary + auth |
-| `/data/.local/bin/`, `/data/.kimi/` | Kimi / other user-local bins |
+| `/data/.local/bin/`, `/data/.kimi/` | Kimi, Antigravity (`agy`) / other user-local bins |
 | `/data/workspaces/` | your git clones / project dirs |
 | `/data/.env` | secrets + git identity + bootstrap flags (compose `env_file`) |
 | `/data/.ssh/` | SSH host key + `authorized_keys` (host key generated once, so clients don't see a changed fingerprint after an app update) |
