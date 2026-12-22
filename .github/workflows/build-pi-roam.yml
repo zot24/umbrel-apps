@@ -1,0 +1,178 @@
+name: "Build: Pi Roam"
+
+# Builds ghcr.io/zot24/pi-roam for linux/amd64, smoke-tests the live container
+# on pull requests (Pi Roam boot, /_umbrel/login owner link, headless Chromium
+# + Playwright), and on push to main publishes to GHCR, ensures the package is
+# public (Umbrel pulls unauthenticated), and pins the manifest digest in
+# zot24-pi-roam/docker-compose.yml.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'zot24-pi-roam/server/**'
+      - '.github/workflows/build-pi-roam.yml'
+  pull_request:
+    paths:
+      - 'zot24-pi-roam/**'
+      - '.github/workflows/build-pi-roam.yml'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version tag to build (e.g. 0.1.0). Leave empty to read umbrel-app.yml.'
+        required: false
+        default: ''
+        type: string
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unit tests
+        run: node --test zot24-pi-roam/server/proxy.test.mjs
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    env:
+      PUBLISH: ${{ github.event_name != 'pull_request' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /usr/local/share/boost /usr/share/swift /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL || true
+          sudo docker image prune --all --force || true
+          df -h
+
+      - name: Determine version
+        id: version
+        run: |
+          INPUT_VERSION="${{ inputs.version }}"
+          if [ -n "$INPUT_VERSION" ]; then
+            VERSION="$INPUT_VERSION"
+          else
+            VERSION=$(grep -E '^version: ' zot24-pi-roam/umbrel-app.yml | sed -E 's/^version: *"([^"]+)".*/\1/')
+          fi
+          if [ -z "$VERSION" ]; then
+            echo "::error::Could not determine version"
+            exit 1
+          fi
+          echo "Version: $VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        if: env.PUBLISH == 'true'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build image (PR smoke test)
+        if: env.PUBLISH != 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: zot24-pi-roam/server
+          file: zot24-pi-roam/server/Dockerfile
+          platforms: linux/amd64
+          load: true
+          tags: pi-roam:pr-test
+          cache-from: type=gha,scope=pi-roam
+
+      - name: Container smoke test (Pi Roam + owner login + Playwright Chromium)
+        if: env.PUBLISH != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/pi-roam-smoke-data
+          docker run -d --name pi-roam-smoke \
+            --shm-size=1g \
+            -p 127.0.0.1:8799:8799 \
+            -e APP_PASSWORD=smoke-test-password \
+            -v /tmp/pi-roam-smoke-data:/data \
+            pi-roam:pr-test
+          trap 'docker logs pi-roam-smoke || true; docker rm -f pi-roam-smoke || true' EXIT
+
+          for i in $(seq 1 45); do
+            if curl -fsS http://127.0.0.1:8799/_umbrel/healthz >/dev/null 2>&1; then
+              echo "Healthz OK after ${i}s"
+              break
+            fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8799/_umbrel/healthz
+
+          STATUS=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8799/)
+          echo "Root status: $STATUS"
+          [ "$STATUS" = "200" ]
+
+          BAD=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8799/_umbrel/login \
+            -H 'Content-Type: application/x-www-form-urlencoded' \
+            -d 'password=wrong')
+          echo "Wrong password status: $BAD"
+          [ "$BAD" = "401" ]
+
+          LOGIN_RESP=$(curl -s -H 'Accept: application/json' -X POST http://127.0.0.1:8799/_umbrel/login \
+            -H 'Content-Type: application/x-www-form-urlencoded' \
+            -d 'password=smoke-test-password')
+          echo "$LOGIN_RESP" | grep -q '"/_pi-roam/sign-in/owner/#'
+          echo "Owner link mint OK"
+
+          # Verify headless Chromium + Playwright inside the container as node user
+          docker exec -u node pi-roam-smoke node -e '
+            import("playwright").then(async ({ chromium }) => {
+              const browser = await chromium.launch({ headless: true });
+              const page = await browser.newPage();
+              const resp = await page.goto("http://127.0.0.1:8799/", { waitUntil: "domcontentloaded" });
+              console.log("Playwright status:", resp.status(), "title:", await page.title());
+              await browser.close();
+            });
+          '
+
+      - name: Build and push (main)
+        if: env.PUBLISH == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: zot24-pi-roam/server
+          file: zot24-pi-roam/server/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ghcr.io/zot24/pi-roam:${{ steps.version.outputs.version }}
+            ghcr.io/zot24/pi-roam:latest
+          cache-from: type=gha,scope=pi-roam
+          cache-to: type=gha,mode=max,scope=pi-roam
+
+      - name: Make the GHCR package public
+        if: env.PUBLISH == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh api --method PATCH -H "Accept: application/vnd.github+json" /user/packages/container/pi-roam -f visibility=public >/dev/null \
+            || echo "::warning::Could not set pi-roam public. Umbrel pulls will 401 until the package is public."
+
+      - name: Pin the image digest
+        if: env.PUBLISH == 'true'
+        run: |
+          VERSION="${{ steps.version.outputs.version }}"
+          DIGEST=$(docker buildx imagetools inspect "ghcr.io/zot24/pi-roam:${VERSION}" --format '{{ .Manifest.Digest }}')
+          [ -n "$DIGEST" ] || { echo "::error::No manifest digest"; exit 1; }
+          echo "Manifest digest: $DIGEST"
+          sed -i "s|image: ghcr.io/zot24/pi-roam:.*|image: ghcr.io/zot24/pi-roam:${VERSION}@${DIGEST}|" zot24-pi-roam/docker-compose.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add zot24-pi-roam/docker-compose.yml
+          git diff --cached --quiet || git commit -m "chore: pin pi-roam image to ${VERSION}"
+          for i in 1 2 3; do
+            git pull --rebase origin main && git push && exit 0
+            sleep 2
+          done
+          echo "::error::Failed to push the digest pin"
+          exit 1

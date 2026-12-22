@@ -1,0 +1,41 @@
+manifestVersion: 1.1
+id: zot24-pi-roam
+name: Pi Roam
+icon: https://raw.githubusercontent.com/zot24/umbrel-apps/main/zot24-pi-roam/icon.svg
+category: developer
+version: "0.1.0"
+tagline: Your private Pi Roam agent server with headless Chromium and Playwright
+description: >-
+  Pi Roam (@earendil-works/pi-roam) packaged for Umbrel on Node 26.15.1 with
+  persistent data, standard developer tools (git, curl, python3, ripgrep,
+  openssh), and headless Chromium + Playwright baked in so your agents can code
+  and browse out of the box.
+
+
+  All config, sessions, sign-ins, and workspaces persist under the app's data
+  directory. Optional provider API keys can be dropped in
+  ~/umbrel/app-data/zot24-pi-roam/data/.env or configured in the Pi Roam UI.
+
+
+  First sign-in: open /_umbrel/login on this app's URL and enter the app
+  password shown on the Pi Roam tile in Umbrel to mint a one-time owner sign-in
+  link. Once signed in on one browser, use Settings -> Sign-ins and security ->
+  Sign in another device to pair your phone or other browsers.
+releaseNotes: >-
+  0.1.0: Initial release packaging @earendil-works/pi-roam 1.11.0 on Node
+  26.15.1 with headless Chromium, Playwright, persistent data, and an
+  APP_PASSWORD-gated /_umbrel/login owner-link sign-in flow.
+developer: zot24
+website: https://github.com/earendil-works/pi/tree/main/apps/roam
+dependencies: []
+repo: https://github.com/zot24/umbrel-apps
+support: https://github.com/zot24/umbrel-apps/issues
+port: 8799
+gallery: []
+path: ""
+defaultUsername: ""
+defaultPassword: ""
+deterministicPassword: true
+torOnly: false
+submitter: zot24
+submission: ""
