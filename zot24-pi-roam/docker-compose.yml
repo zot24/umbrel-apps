@@ -11,7 +11,7 @@ services:
     # Image + digest are populated by .github/workflows/build-pi-roam.yml
     # on every push to main that touches zot24-pi-roam/server/. Umbrel rejects
     # unpinned images at install time.
-    image: ghcr.io/zot24/pi-roam:0.1.0
+    image: ghcr.io/zot24/pi-roam:0.1.0@sha256:cc8f75bfb94c702eb4409b67ac2b477e2d50a47125c2938fe091143378bc57e9
     restart: on-failure
     init: true
     stop_grace_period: 30s
