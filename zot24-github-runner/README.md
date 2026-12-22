@@ -272,6 +272,13 @@ The app wipes every store once a week, and only while no runner is alive, so a s
 for ever as the lockfile moves on. The next install fills it again. Without `CACHE_DIR` (and the
 `data/cache` volume) the manager mounts no store, and each job downloads its packages.
 
+Docker Hub images that jobs pull go through the [Docker Hub Cache](../zot24-docker-cache) app
+when it is installed on the same Umbrel. The private daemon uses it as a registry mirror at
+`http://host.docker.internal:25750`, the cache app's host port, because the daemon is not on the
+Umbrel network. The first pull of an image is stored by the cache, and later pulls of it come at
+LAN speed. Without the cache app, or while it is stopped, the daemon pulls from Docker Hub as
+before. Images from ghcr.io and other registries, the runner image included, are not cached.
+
 ## Data
 
 | Path (under the app data dir) | What |

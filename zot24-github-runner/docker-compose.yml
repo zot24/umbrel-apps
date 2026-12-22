@@ -33,6 +33,13 @@ services:
     cpu_shares: 256
     networks:
       - ghr_private
+    # Docker Hub pulls go through the zot24-docker-cache app on this Umbrel
+    # (host port 25750). dind is not on the Umbrel network, so it reaches
+    # the cache through the host gateway, not the docker-cache alias. If
+    # the cache app is not installed or is stopped, dockerd falls back to
+    # Docker Hub on its own. HTTP, so it is also listed as insecure.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     # --mtu 1450 leaves headroom under the 1500 of the network this nests
     # in; --default-network-opt applies it to networks jobs create too.
     command: >
@@ -44,6 +51,8 @@ services:
         --pidfile=/data/docker.pid
         --mtu=1450
         --default-network-opt=bridge=com.docker.network.driver.mtu=1450
+        --registry-mirror=http://host.docker.internal:25750
+        --insecure-registry=host.docker.internal:25750
     volumes:
       - ${APP_DATA_DIR}/data/dind:/data
       - ${APP_DATA_DIR}/data/sock:/sock
