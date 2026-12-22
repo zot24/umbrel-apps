@@ -159,9 +159,9 @@ jobs:
 
           echo "--- unexpected exit turns Elyx off on next start"
           docker top pi-roam-smoke -eo pid,args
-PID=$(docker top pi-roam-smoke -eo pid,args | awk '/pi-roam\/dist\/.*server|pi-roam server/ && !/awk/ {print $1; exit}')
-echo "killing pi-roam server pid $PID"
-kill -9 "$PID"
+          PID=$(docker top pi-roam-smoke -eo pid,args | awk '/pi-roam\/dist\/.*server|pi-roam server/ && !/awk/ {print $1; exit}')
+          echo "killing pi-roam server pid $PID"
+          kill -9 "$PID"
           sleep 3
           docker start pi-roam-smoke >/dev/null || true
           for i in $(seq 1 60); do
