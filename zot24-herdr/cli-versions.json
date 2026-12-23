@@ -2,7 +2,7 @@
   "checked_at": "2026-12-23T13:45:40Z",
   "image_pins": {
     "herdr-core": {
-      "current": "0.1.22",
+      "current": "0.1.23",
       "latest_stable": "0.1.23"
     },
     "ttyd": {
@@ -10,7 +10,7 @@
       "latest_stable": "1.7.7"
     },
     "moshi-hook": {
-      "current": "0.4.69",
+      "current": "0.4.89",
       "latest_stable": "0.4.89"
     }
   },
