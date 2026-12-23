@@ -121,6 +121,17 @@ test('docker-compose: dind has a low CPU weight and no hard CPU cap', () => {
   assert.doesNotMatch(dind, /^    (cpus|cpu_quota|cpu_period):/m);
 });
 
+test('docker-compose: dind pulls Docker Hub images through the host cache', () => {
+  // dind sits on ghr_private, where the docker-cache alias does not
+  // resolve, so the mirror is the cache app's host port via host-gateway.
+  const compose = readFileSync(new URL('../docker-compose.yml', import.meta.url), 'utf8');
+  const dind = compose.slice(compose.indexOf('\n  dind:\n'), compose.indexOf('\n  manager:\n'));
+  assert.match(dind, /^      - "host\.docker\.internal:host-gateway"$/m);
+  assert.match(dind, /^        --registry-mirror=http:\/\/host\.docker\.internal:25750$/m);
+  assert.match(dind, /^        --insecure-registry=host\.docker\.internal:25750$/m);
+  assert.doesNotMatch(dind, /^      - default$/m);
+});
+
 test('demuxDockerLogs strips stream frames and passes raw text through', () => {
   const frame = (type, s) => {
     const body = Buffer.from(s);
