@@ -159,9 +159,7 @@ jobs:
 
           echo "--- unexpected exit turns Elyx off on next start"
           docker top pi-roam-smoke -eo pid,args
-          PID=$(docker top pi-roam-smoke -eo pid,args | awk '/pi-roam\/dist\/.*server|pi-roam server/ && !/awk/ {print $1; exit}')
-          echo "killing pi-roam server pid $PID"
-          kill -9 "$PID"
+          docker exec pi-roam-smoke node -e 'const fs = require("fs"); for (const p of fs.readdirSync("/proc").filter((d) => /^\d+$/.test(d))) { let c = ""; try { c = fs.readFileSync("/proc/" + p + "/cmdline", "utf8").replace(/\0/g, " "); } catch {} if (/pi-roam server --port/.test(c)) { process.kill(Number(p), "SIGKILL"); console.log("killed pi-roam server", p); } }'
           sleep 3
           docker start pi-roam-smoke >/dev/null || true
           for i in $(seq 1 60); do
