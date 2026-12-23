@@ -3,7 +3,7 @@ id: zot24-pi-roam
 name: Pi Roam
 icon: https://raw.githubusercontent.com/zot24/umbrel-apps/main/zot24-pi-roam/icon.svg
 category: developer
-version: "0.1.0"
+version: "0.1.1"
 tagline: Your private Pi Roam agent server with headless Chromium and Playwright
 description: >-
   Pi Roam (@earendil-works/pi-roam) packaged for Umbrel on Node 26.15.1 with
@@ -22,6 +22,10 @@ description: >-
   link. Once signed in on one browser, use Settings -> Sign-ins and security ->
   Sign in another device to pair your phone or other browsers.
 releaseNotes: >-
+  0.1.1: Installs the Elyx canvas plugin (npm:@elyx-design/pi-roam-plugin) into the
+  persistent data directory on first start, and turns it off automatically if Pi
+  Roam stops unexpectedly while it is loaded.
+
   0.1.0: Initial release packaging @earendil-works/pi-roam 1.11.0 on Node
   26.15.1 with headless Chromium, Playwright, persistent data, and an
   APP_PASSWORD-gated /_umbrel/login owner-link sign-in flow.

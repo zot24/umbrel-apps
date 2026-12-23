@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildForwardHeaders, extractOwnerPath, isSameOrigin, redactOwnerLinks, verifyPassword } from "./proxy.mjs";
+import { buildForwardHeaders, elyxListed, extractOwnerPath, isSameOrigin, redactOwnerLinks, verifyPassword, withPluginOff } from "./proxy.mjs";
 
 test("extractOwnerPath extracts the one-time owner link path and fragment", () => {
   const sample = "Pi default listens on 18799. Open http://127.0.0.1:18799/_pi-roam/sign-in/owner/#abcDEF_123-xyz";
@@ -45,4 +45,16 @@ test("buildForwardHeaders strips forwarded headers and rewrites Host/Origin for 
   assert.equal("x-forwarded-host" in out, false);
   assert.equal("x-forwarded-proto" in out, false);
   assert.equal("forwarded" in out, false);
+});
+
+test("withPluginOff adds elyx to plugins.off and keeps other settings", () => {
+  assert.deepEqual(JSON.parse(withPluginOff("", "elyx")), { plugins: { off: ["elyx"] } });
+  const merged = JSON.parse(withPluginOff('{"port":8799,"plugins":{"off":["pi.debug"],"sources":["npm:x"]}}', "elyx"));
+  assert.deepEqual(merged, { port: 8799, plugins: { off: ["pi.debug", "elyx"], sources: ["npm:x"] } });
+  assert.deepEqual(JSON.parse(withPluginOff('{"plugins":{"off":["elyx"]}}', "elyx")).plugins.off, ["elyx"]);
+});
+
+test("elyxListed detects the Elyx source in plugin sources output", () => {
+  assert.equal(elyxListed("npm:@elyx-design/pi-roam-plugin  0.1.0\n"), true);
+  assert.equal(elyxListed(""), false);
 });

@@ -4,6 +4,83 @@ import http from "node:http";
 import net from "node:net";
 import { fileURLToPath } from "node:url";
 
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+// Elyx canvas plugin (SW-134). Installed into the persistent /data plugin store
+// once, after the server is up. If Pi Roam exits unexpectedly while Elyx is
+// installed, the next start turns Elyx off in pi.json so the app still comes up.
+const ELYX_SOURCE = "npm:@elyx-design/pi-roam-plugin";
+const ELYX_NAME = "elyx";
+const HOOK_DIR = join(process.env.HOME || "/data", ".pi-roam-hooks");
+const ELYX_DONE = join(HOOK_DIR, "elyx-installed");
+const ELYX_RUNNING = join(HOOK_DIR, "elyx-running");
+const ELYX_DISABLED = join(HOOK_DIR, "elyx-disabled");
+const PI_CONFIG = join(process.env.XDG_CONFIG_HOME || "/data/.config", "pi", "server", "default", "pi.json");
+
+export function withPluginOff(configText, name) {
+  const config = configText.trim() === "" ? {} : JSON.parse(configText);
+  const plugins = config.plugins ?? {};
+  const off = Array.isArray(plugins.off) ? plugins.off : [];
+  if (!off.includes(name)) off.push(name);
+  return JSON.stringify({ ...config, plugins: { ...plugins, off } }, null, 2) + "\n";
+}
+
+export function elyxListed(sourcesOutput) {
+  return typeof sourcesOutput === "string" && sourcesOutput.includes("@elyx-design/pi-roam-plugin");
+}
+
+function runPi(args, timeout) {
+  return new Promise((resolve) => {
+    execFile("pi-roam", args, { timeout, env: process.env }, (err, stdout, stderr) => {
+      resolve({ ok: !err, out: String(stdout || "") + String(stderr || "") });
+    });
+  });
+}
+
+function disableElyx(reason) {
+  mkdirSync(HOOK_DIR, { recursive: true });
+  writeFileSync(ELYX_DISABLED, reason + "\n");
+  try {
+    mkdirSync(join(PI_CONFIG, ".."), { recursive: true });
+    const text = existsSync(PI_CONFIG) ? readFileSync(PI_CONFIG, "utf8") : "";
+    writeFileSync(PI_CONFIG, withPluginOff(text, ELYX_NAME));
+    console.log("elyx: turned off in pi.json (" + reason + ")");
+  } catch (err) {
+    console.error("elyx: could not edit pi.json:", err instanceof Error ? err.message : String(err));
+  }
+}
+
+async function ensureElyx() {
+  if (existsSync(ELYX_DISABLED)) {
+    console.log("elyx: disabled earlier; not installing");
+    return;
+  }
+  for (let i = 0; i < 60 && !(await checkUpstream()); i++) await new Promise((r) => setTimeout(r, 1000));
+  const sources = await runPi(["plugin", "sources"], 30_000);
+  if (elyxListed(sources.out)) {
+    mkdirSync(HOOK_DIR, { recursive: true });
+    writeFileSync(ELYX_DONE, "present\n");
+    writeFileSync(ELYX_RUNNING, "present\n");
+    const list = await runPi(["plugin", "list"], 30_000);
+    console.log("elyx: " + (list.out.split("\n").find((l) => /\belyx\b/.test(l)) || "listed").trim().replace(/\s+/g, " "));
+    return;
+  }
+  if (existsSync(ELYX_DONE)) {
+    console.log("elyx: removed by the owner; not reinstalling");
+    return;
+  }
+  const install = await runPi(["plugin", "install", ELYX_SOURCE, "--yes"], 180_000);
+  console.log("elyx: install " + (install.ok ? "ok" : "failed") + ": " + install.out.trim().replace(/\s+/g, " ").slice(0, 400));
+  if (!install.ok) return;
+  mkdirSync(HOOK_DIR, { recursive: true });
+  writeFileSync(ELYX_DONE, "installed\n");
+  writeFileSync(ELYX_RUNNING, "installed\n");
+  const list = await runPi(["plugin", "list"], 30_000);
+  console.log("elyx: " + (list.out.split("\n").find((l) => /\belyx\b/.test(l)) || "not listed").trim().replace(/\s+/g, " "));
+}
+
+
 const LISTEN_PORT = Number(process.env.PORT || 8799);
 const INTERNAL_PORT = Number(process.env.PI_ROAM_INTERNAL_PORT || 18799);
 const INTERNAL_HOST = "127.0.0.1";
@@ -145,6 +222,12 @@ function checkUpstream() {
 }
 
 export function startProxy() {
+  // A previous run that ended uncleanly while Elyx was loaded: switch Elyx off before starting.
+  if (existsSync(ELYX_RUNNING) && !existsSync(ELYX_DISABLED)) {
+    disableElyx("Pi Roam stopped unexpectedly on the previous run");
+  }
+  rmSync(ELYX_RUNNING, { force: true });
+
   const piProc = spawn("pi-roam", ["server", "--port", String(INTERNAL_PORT)], {
     stdio: ["ignore", "pipe", "pipe"],
     env: process.env,
@@ -161,6 +244,9 @@ export function startProxy() {
   piProc.on("exit", (code, signal) => {
     if (!shuttingDown) {
       console.error(`pi-roam server exited unexpectedly (code=${code}, signal=${signal})`);
+      if (existsSync(ELYX_RUNNING) && !existsSync(ELYX_DISABLED)) {
+        disableElyx("Pi Roam exited unexpectedly while Elyx was installed");
+      }
       process.exit(code || 1);
     }
   });
@@ -287,9 +373,12 @@ export function startProxy() {
     console.log(`pi-roam proxy listening on 0.0.0.0:${LISTEN_PORT} -> ${INTERNAL_HOST}:${INTERNAL_PORT}`);
   });
 
+  ensureElyx().catch((err) => console.error("elyx: hook error:", err instanceof Error ? err.message : String(err)));
+
   function shutdown(sig) {
     if (shuttingDown) return;
     shuttingDown = true;
+    rmSync(ELYX_RUNNING, { force: true });
     server.close();
     if (!piProc.killed) piProc.kill(sig);
     setTimeout(() => process.exit(0), 5000).unref();
