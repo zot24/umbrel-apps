@@ -17,7 +17,7 @@ services:
     # time, so the workflow's commit-back step is what makes this app
     # installable. Until the first build runs, this tag has no @sha256 and
     # the app will not install.
-    image: ghcr.io/zot24/herdr-umbrel:0.11.2@sha256:e2d514c9e7ff98662cbedcc45644032723765aabd310647c96a59a794ed39152
+    image: ghcr.io/zot24/herdr-umbrel:0.11.4@sha256:4b8e0f8f4f30cfbc44c5a550f4202933b89080ef101be80658d4510669c7f3ee
     restart: on-failure
     init: true
     stop_grace_period: 30s
