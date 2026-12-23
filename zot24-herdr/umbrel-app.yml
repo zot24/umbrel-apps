@@ -3,7 +3,7 @@ id: zot24-herdr
 name: Herdr
 icon: https://raw.githubusercontent.com/zot24/umbrel-apps-gallery/main/zot24-herdr/icon.svg
 category: developer
-version: "0.11.3"
+version: "0.11.4"
 tagline: Always-on herdr-core machine for the Herdr desktop and phone apps
 description: >-
   Herdr runs AI coding agents (Claude Code, Codex, Grok, Kimi, and more) in
@@ -103,6 +103,12 @@ description: >-
   - herdr-core is free software (Apache-2.0):
     https://github.com/herdrdev — https://herdr.dev
 releaseNotes: >-
+  0.11.4: ships herdr-core 0.1.23 and moshi-hook 0.4.89, and brings
+  0.11.3's Antigravity CLI (`agy`) for real: 0.11.3's image build failed
+  because the moshi-hook CDN no longer serves 0.4.69, so 0.11.3 still ran
+  the 0.11.2 image.
+
+
   0.11.3: adds Google's Antigravity CLI (`agy`) to the agent CLIs the app
   installs on start. It goes to /data/.local/bin/agy with Google's own
   installer, only when it is missing, because agy updates itself. Sign in
