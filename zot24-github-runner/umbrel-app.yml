@@ -3,7 +3,7 @@ id: zot24-github-runner
 name: GitHub Runner
 icon: https://raw.githubusercontent.com/zot24/umbrel-apps-gallery/main/zot24-github-runner/icon.svg
 category: developer
-version: "0.1.10"
+version: "0.1.11"
 tagline: Run your private repos' GitHub Actions jobs on your Umbrel
 description: >-
   GitHub Runner turns your Umbrel into a self-hosted runner for GitHub
@@ -74,12 +74,7 @@ description: >-
   Before uninstalling, use "Remove runners from GitHub" on the app's page,
   then revoke the token on GitHub.
 releaseNotes: >-
-  Security update for the eMudhra CA compromise
-  (https://blog.cloudflare.com/emudhra-certificate-compromise/). The
-  manager is rebuilt on Node 22.23.4 with Alpine ca-certificates
-  20261020-r0, the runner image moves to GitHub Actions runner 2.338.2
-  (Ubuntu ca-certificates 20260816ubuntu0.24.04.1), and the private Docker
-  daemon moves to 29.9.2. Jobs running during the update are stopped.
+  GitHub Actions runner 2.338.2 -> 2.339.0. The next job runs on the new image.
 developer: zot24
 website: https://github.com/zot24/umbrel-apps
 dependencies: []
