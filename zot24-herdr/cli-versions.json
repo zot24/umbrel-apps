@@ -1,5 +1,5 @@
 {
-  "checked_at": "2026-12-23T13:45:40Z",
+  "checked_at": "2026-12-28T12:17:02Z",
   "image_pins": {
     "herdr-core": {
       "current": "0.1.23",
@@ -11,12 +11,12 @@
     },
     "moshi-hook": {
       "current": "0.4.89",
-      "latest_stable": "0.4.89"
+      "latest_stable": "0.4.92"
     }
   },
   "volume_clis_latest": {
-    "claude-code": "2.1.357",
-    "vercel": "69.8.0",
+    "claude-code": "2.1.358",
+    "vercel": "69.10.0",
     "supabase": "3.8.0",
     "grok": "install.sh (unpinned)",
     "kimi": "install.sh (unpinned)",
