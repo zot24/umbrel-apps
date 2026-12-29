@@ -1,8 +1,9 @@
 // Everything Lifeboat does to the source Supabase project lives in this file,
 // and all of it is read-only: pg_dump, pg_dumpall and SELECTs over a
-// read-only session, one sign-in, and S3 GETs. test/readonly-check.mjs fails
-// the build if anything else appears here or if another file touches the
-// source's settings.
+// read-only session, and GETs of Storage objects. With the service role key
+// those GETs skip Storage policies. Without it, one sign-in and S3 GETs as
+// the backup user. test/readonly-check.mjs fails the build if anything else
+// appears here or if another file touches the source's settings.
 import { createHash, createHmac } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
@@ -11,11 +12,17 @@ import { run, setting } from './util.mjs';
 
 export const PG_URL = setting('LIFEBOAT_PG_URL');
 const SUPABASE_URL = setting('LIFEBOAT_SUPABASE_URL');
+const SERVICE_ROLE = setting('LIFEBOAT_SUPABASE_SERVICE_ROLE_KEY');
 const ANON_KEY = setting('LIFEBOAT_SUPABASE_ANON_KEY');
 const S3_ENDPOINT = setting('LIFEBOAT_SUPABASE_S3_ENDPOINT');
 const USER_EMAIL = setting('LIFEBOAT_BACKUP_USER_EMAIL');
 const USER_PASSWORD = setting('LIFEBOAT_BACKUP_USER_PASSWORD');
 const BUCKETS = setting('LIFEBOAT_BUCKETS');
+
+// One row per object. size is -1 when metadata has no integer size, so the
+// mirror fetches the bytes instead of trusting a missing length. Names are
+// json strings, so spaces, quotes and non-ASCII stay intact.
+export const OBJECTS_SQL = "select json_build_object('bucket', bucket_id, 'name', name, 'size', case when coalesce(metadata->>'size', metadata->>'contentLength') ~ '^[0-9]+$' then coalesce(metadata->>'size', metadata->>'contentLength')::bigint else -1 end, 'mtime', extract(epoch from coalesce(updated_at, created_at, now())))::text from storage.objects";
 
 // The server refuses writes in this session even if the role could make them.
 const readOnlyEnv = { PGOPTIONS: '-c default_transaction_read_only=on' };
@@ -35,10 +42,37 @@ async function select(sql) {
   return stdout.split('\n').filter(Boolean);
 }
 
+const USER_SETTINGS = ['LIFEBOAT_SUPABASE_ANON_KEY', 'LIFEBOAT_SUPABASE_S3_ENDPOINT', 'LIFEBOAT_BACKUP_USER_EMAIL', 'LIFEBOAT_BACKUP_USER_PASSWORD'];
+
+// The service role reads every object. The backup user is the other way, and
+// only sees what Storage policies allow. A half-filled backup-user setup is
+// finished that way; an empty one is asked for the service role key.
+export function missingFrom(s) {
+  const missing = [];
+  if (!s.LIFEBOAT_PG_URL) missing.push('LIFEBOAT_PG_URL');
+  if (!s.LIFEBOAT_SUPABASE_URL) missing.push('LIFEBOAT_SUPABASE_URL');
+  if (s.LIFEBOAT_SUPABASE_SERVICE_ROLE_KEY) return missing;
+  const userMissing = USER_SETTINGS.filter((name) => !s[name]);
+  if (userMissing.length === 0) return missing;
+  if (userMissing.length === USER_SETTINGS.length) missing.push('LIFEBOAT_SUPABASE_SERVICE_ROLE_KEY');
+  else missing.push(...userMissing);
+  return missing;
+}
+
 export function missingSettings() {
-  const required = { LIFEBOAT_PG_URL: PG_URL, LIFEBOAT_SUPABASE_URL: SUPABASE_URL, LIFEBOAT_SUPABASE_ANON_KEY: ANON_KEY,
-    LIFEBOAT_SUPABASE_S3_ENDPOINT: S3_ENDPOINT, LIFEBOAT_BACKUP_USER_EMAIL: USER_EMAIL, LIFEBOAT_BACKUP_USER_PASSWORD: USER_PASSWORD };
-  return Object.keys(required).filter((name) => !required[name]);
+  return missingFrom({
+    LIFEBOAT_PG_URL: PG_URL,
+    LIFEBOAT_SUPABASE_URL: SUPABASE_URL,
+    LIFEBOAT_SUPABASE_SERVICE_ROLE_KEY: SERVICE_ROLE,
+    LIFEBOAT_SUPABASE_ANON_KEY: ANON_KEY,
+    LIFEBOAT_SUPABASE_S3_ENDPOINT: S3_ENDPOINT,
+    LIFEBOAT_BACKUP_USER_EMAIL: USER_EMAIL,
+    LIFEBOAT_BACKUP_USER_PASSWORD: USER_PASSWORD,
+  });
+}
+
+export function usesServiceRole() {
+  return Boolean(SERVICE_ROLE);
 }
 
 export async function buckets() {
@@ -71,7 +105,54 @@ export function projectOf(pgUrl) {
   return `${u.hostname}:${u.port || 5432}/${u.pathname.slice(1) || 'postgres'}`;
 }
 
-// --- Storage: sign in as the backup user, then S3 GETs with its session ---
+// --- Storage ----------------------------------------------------------------
+
+export function parseObjectRow(line) {
+  const row = JSON.parse(line);
+  if (typeof row?.bucket !== 'string' || !row.bucket || typeof row?.name !== 'string' || !row.name) {
+    throw new Error('storage.objects row is missing a bucket or a name');
+  }
+  const size = Number(row.size);
+  const mtime = Number(row.mtime);
+  return {
+    bucket: row.bucket,
+    key: row.name,
+    size: Number.isFinite(size) ? size : -1,
+    lastModified: new Date((Number.isFinite(mtime) ? mtime : 0) * 1000),
+  };
+}
+
+const rfc3986 = (s) => encodeURIComponent(s).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+
+// The path supabase-js downloads: /storage/v1/object/<bucket>/<key>.
+// The service role skips Storage policies, which is how a project like
+// Paraguay OS (company folders, a restrictive gate, and a bucket with no
+// authenticated read) can still be backed up, PDFs and images included.
+export function storageObjectUrl(supabaseUrl, bucket, key) {
+  const root = supabaseUrl.replace(/\/$/, '');
+  const encodedKey = key.split('/').map(rfc3986).join('/');
+  return `${root}/storage/v1/object/${rfc3986(bucket)}/${encodedKey}`;
+}
+
+// Bucket ids are a small alphabet. Reject anything else instead of quoting it into SQL.
+function quoteBucket(id) {
+  if (!/^[\w.-]+$/.test(id)) throw new Error(`unexpected bucket id ${JSON.stringify(id)}`);
+  return `'${id}'`;
+}
+
+function objectQuery(bucket) {
+  return `${OBJECTS_SQL} where bucket_id = ${quoteBucket(bucket)}`;
+}
+
+async function storageGet(bucket, key) {
+  const url = storageObjectUrl(SUPABASE_URL, bucket, key);
+  const headers = { authorization: `Bearer ${SERVICE_ROLE}`, apikey: SERVICE_ROLE };
+  const res = await fetch(url, { method: 'GET', headers });
+  if (!res.ok) throw new Error(`GET ${bucket}/${key} failed: ${res.status} ${(await res.text()).slice(0, 300)}`);
+  return res;
+}
+
+// --- Storage, backup user: sign in, then S3 GETs with its session ---
 
 function jwtClaims(jwt) {
   try {
@@ -100,7 +181,6 @@ async function accessToken() {
   return session.token;
 }
 
-const rfc3986 = (s) => encodeURIComponent(s).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 const sha256 = (s) => createHash('sha256').update(s).digest('hex');
 const hmac = (key, s) => createHmac('sha256', key).update(s).digest();
 
@@ -141,6 +221,12 @@ const tag = (xml, name) => {
 };
 
 export async function* listObjects(bucket) {
+  if (usesServiceRole()) {
+    for (const o of (await select(objectQuery(bucket))).map(parseObjectRow)) {
+      yield { key: o.key, size: o.size, lastModified: o.lastModified };
+    }
+    return;
+  }
   let token;
   do {
     const xml = await (await s3get(bucket, '', { 'list-type': '2', ...(token && { 'continuation-token': token }) })).text();
@@ -152,6 +238,6 @@ export async function* listObjects(bucket) {
 }
 
 export async function downloadObject(bucket, key, file) {
-  const res = await s3get(bucket, key);
+  const res = usesServiceRole() ? await storageGet(bucket, key) : await s3get(bucket, key);
   await pipeline(Readable.fromWeb(res.body), createWriteStream(file));
 }

@@ -3,7 +3,7 @@ id: zot24-lifeboat
 name: Lifeboat
 icon: https://raw.githubusercontent.com/zot24/umbrel-apps-gallery/main/zot24-lifeboat/icon.svg
 category: developer
-version: "0.2.2"
+version: "0.2.3"
 tagline: Scheduled backups of your Umbrel's apps, photos and Supabase projects, to an external drive, a network share or R2
 description: >-
   Lifeboat runs backup jobs on a schedule. Each job reads one source and saves
@@ -37,10 +37,10 @@ description: >-
   For Supabase, restore is one button or one command, and a drill restores
   into a scratch Postgres and checks every table's row count and every file.
 releaseNotes: >-
-  Encrypted (restic) jobs can now save to a network share added in Files,
-  such as a folder shared by another Umbrel or a NAS: use a repo under
-  /Network/<device>/<share>/. Lifeboat writes nothing while the share is not
-  connected. Plain-folder snapshots still need an external drive.
+  A Supabase backup with LIFEBOAT_SUPABASE_SERVICE_ROLE_KEY now saves every
+  Storage file, including private buckets whose policies hide objects from a
+  normal user. The file list comes from storage.objects. Each file is
+  downloaded with a GET. Projects that already use a backup user keep working.
 developer: zot24
 website: https://github.com/zot24/umbrel-apps
 dependencies: []

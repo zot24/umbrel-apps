@@ -149,7 +149,7 @@ export async function dumpRowCounts(file) {
   return counts;
 }
 
-function safePath(...parts) {
+export function safePath(...parts) {
   const segments = parts.flatMap((p) => p.split('/'));
   if (segments.some((s) => s === '' || s === '.' || s === '..')) throw new Error(`cannot store object "${parts.join('/')}" as a file`);
   return segments.join('/');
@@ -194,12 +194,19 @@ async function mirrorStorage(root) {
       if (st?.size === o.size && Math.floor(st.mtimeMs / 1000) === Math.floor(o.lastModified / 1000)) continue;
       await mkdir(path.dirname(file), { recursive: true });
       await source.downloadObject(bucket, o.key, `${file}.lifeboat-part`);
+      const got = await stat(`${file}.lifeboat-part`);
+      if (o.size >= 0 && got.size !== o.size) {
+        throw new Error(`bucket ${bucket}: ${o.key} is ${got.size} bytes on disk and ${o.size} in the listing`);
+      }
       await utimes(`${file}.lifeboat-part`, o.lastModified, o.lastModified);
       await rename(`${file}.lifeboat-part`, file);
       fetched++;
     }
     if (listed < (expected[bucket] ?? 0)) {
-      throw new Error(`bucket ${bucket}: the backup user sees ${listed} of ${expected[bucket]} objects; check its select policy on storage.objects`);
+      const why = source.usesServiceRole()
+        ? 'storage.objects has more rows than the listing returned'
+        : 'the backup user cannot see every object. Set the service role key so policies do not hide files';
+      throw new Error(`bucket ${bucket}: saw ${listed} of ${expected[bucket]} objects; ${why}`);
     }
     for (const file of await walk(path.join(root, bucket))) if (!keep.has(file)) await rm(file);
     await pruneEmptyDirs(path.join(root, bucket));

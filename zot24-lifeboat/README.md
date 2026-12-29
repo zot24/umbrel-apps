@@ -95,29 +95,53 @@ LIFEBOAT_R2_BUCKET=...
 # Supabase, for the supabase job
 LIFEBOAT_PG_URL=postgresql://lifeboat_ro:...@db.<ref>.supabase.co:5432/postgres
 LIFEBOAT_SUPABASE_URL=https://<ref>.supabase.co
-LIFEBOAT_SUPABASE_ANON_KEY=...
-LIFEBOAT_SUPABASE_S3_ENDPOINT=https://<ref>.supabase.co/storage/v1/s3
-LIFEBOAT_BACKUP_USER_EMAIL=...
-LIFEBOAT_BACKUP_USER_PASSWORD=...
-LIFEBOAT_BUCKETS=                  # optional: a,b,c (default: every row in storage.buckets)
+LIFEBOAT_SUPABASE_SERVICE_ROLE_KEY=...   # reads every Storage file; see below
+LIFEBOAT_BUCKETS=                        # optional: a,b,c (default: every row in storage.buckets)
+# Or, instead of the service role key, a backup user that Storage policies already let read everything:
+# LIFEBOAT_SUPABASE_ANON_KEY=...
+# LIFEBOAT_SUPABASE_S3_ENDPOINT=https://<ref>.supabase.co/storage/v1/s3
+# LIFEBOAT_BACKUP_USER_EMAIL=...
+# LIFEBOAT_BACKUP_USER_PASSWORD=...
 ```
 
 An install from 0.1 (Supabase settings in `.env`, no `jobs.yml`) gets a `jobs.yml` with the
 `supabase` job above on first start, using the same repo, R2 bucket and history.
 
 `LIFEBOAT_PG_URL` must be a direct or session-mode (port 5432) connection, as `pg_dump` cannot
-run through the transaction pooler. Lifeboat expects these on the Supabase side:
+run through the transaction pooler. On the Supabase side:
 
 ```sql
 create role lifeboat_ro login password '...' bypassrls;
 grant pg_read_all_data to lifeboat_ro;
 alter role lifeboat_ro set default_transaction_read_only = on;
--- the backup user (created in Auth) may only read Storage
+```
+
+That role dumps the database and lists `storage.objects`. It cannot read the file bytes.
+`LIFEBOAT_SUPABASE_SERVICE_ROLE_KEY` downloads each object with `GET /storage/v1/object/...`.
+The service role skips Storage policies. Lifeboat sends the key only on those GETs. The key
+can do more than read, so it stays in `.env`.
+
+This is the setup that backs up a Paraguay OS project. One Auth user cannot see every file there:
+
+- Buckets: `documents`, `staging-documents`, `error-report-screenshots`, `task-attachments` (private) and `avatars` (public).
+- Files are PDFs and images (JPEG, PNG, GIF, WebP, and HEIC/HEIF on `documents`).
+- Paths look like `{company}/{client}/...`, `{company}/{process}/...`, `{company}/{lead}/...`, and `companies/{company}/tasks/{task}/{id}`.
+- `documents` and `staging-documents` are limited to one company in the JWT. A referral user only sees objects named by their own rows. `role_model_gate` is a restrictive policy on `storage.objects`. `task-attachments` has no policy for signed-in users; the app itself downloads those with the service role.
+
+`LIFEBOAT_BUCKETS` can limit the run. Left empty, every bucket is saved.
+
+A project whose policies already let one user read every object can skip the service role and
+set the backup user instead:
+
+```sql
 create policy lifeboat_backup_read on storage.objects for select to authenticated
   using ((select auth.jwt() ->> 'email') = '<backup user email>');
 create policy lifeboat_backup_read on storage.buckets for select to authenticated
   using ((select auth.jwt() ->> 'email') = '<backup user email>');
 ```
+
+If that user sees fewer objects than `storage.objects` has, the backup stops. A restrictive
+policy still applies beside this one, so a project like Paraguay OS needs the service role key.
 
 ## Commands
 
@@ -161,8 +185,11 @@ anywhere with the restic and R2 settings and `--from r2`.
   so a drive plugged in or a share added after the app started is seen. A drive or share counts
   as connected only if it is a mount point.
 - **Supabase backup**: `pg_dumpall --roles-only` and `pg_dump -Fc` (all schemas except
-  Supabase's internal ones), then a sign-in as the backup user and S3 `GET`s of every object
-  into a local mirror, so later runs only fetch what changed. Both go into one restic snapshot.
+  Supabase's internal ones). With the service role key, every `storage.objects` row is listed
+  through the read-only role and downloaded with a Storage `GET`. Without it, Lifeboat signs
+  in as the backup user and S3 `GET`s what that user can see. Either way the files land in a
+  local mirror, so later runs only fetch what changed, and the dump and the files go into one
+  restic snapshot. A file whose size does not match the listing is not kept.
 - **Read-only**: all access to the Supabase project is in
   [`lifeboat/source.mjs`](lifeboat/source.mjs), and
   [`test/readonly-check.mjs`](test/readonly-check.mjs) fails the build if anything there could
