@@ -128,6 +128,7 @@ button.ghost { color: var(--text-muted); border-color: var(--line); }
         <div>
           <label for="f-src">Source</label>
           <select id="f-src"><option value="folders">Folders</option><option value="supabase">Supabase project (settings in .env)</option></select>
+          <div class="hint hidden" id="src-supabase">Backs up the database and every Storage file (PDFs, images, the rest). The service role key in .env reads private buckets when Storage policies hide them from a normal user. The README lists the settings.</div>
         </div>
         <div id="src-preset-wrap">
           <label for="f-preset">Preset</label>
@@ -316,6 +317,7 @@ function syncForm() {
   const dst = $('f-dst').value;
   $('src-folders').classList.toggle('hidden', src !== 'folders');
   $('src-preset-wrap').classList.toggle('hidden', src !== 'folders');
+  $('src-supabase').classList.toggle('hidden', src !== 'supabase');
   if (src === 'supabase' && dst !== 'restic') $('f-dst').value = 'restic';
   $('f-dst').querySelector('option[value=snapshots]').disabled = src === 'supabase';
   const restic = $('f-dst').value === 'restic';

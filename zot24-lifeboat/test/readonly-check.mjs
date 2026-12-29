@@ -9,7 +9,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
-const SOURCE_SETTINGS = ['LIFEBOAT_PG_URL', 'LIFEBOAT_SUPABASE_URL', 'LIFEBOAT_SUPABASE_ANON_KEY', 'LIFEBOAT_SUPABASE_S3_ENDPOINT',
+const SOURCE_SETTINGS = ['LIFEBOAT_PG_URL', 'LIFEBOAT_SUPABASE_URL', 'LIFEBOAT_SUPABASE_SERVICE_ROLE_KEY', 'LIFEBOAT_SUPABASE_ANON_KEY', 'LIFEBOAT_SUPABASE_S3_ENDPOINT',
   'LIFEBOAT_BACKUP_USER_EMAIL', 'LIFEBOAT_BACKUP_USER_PASSWORD', 'LIFEBOAT_BUCKETS'];
 const SIGN_IN = '/auth/v1/token?grant_type=password';
 
@@ -70,6 +70,8 @@ export function check(dir) {
     if (!/^\s*select\b/i.test(m[2])) problems.push(`source.mjs: non-SELECT query: ${m[2]}`);
   }
   if (!/if \(!\/\^\\s\*select\\b\/i\.test\(sql\)\) throw/.test(src)) problems.push('source.mjs: select() must reject anything but SELECT');
+  const objectsSql = src.match(/export const OBJECTS_SQL = "([^"]*)"/);
+  if (!objectsSql || !/^\s*select\b/i.test(objectsSql[1])) problems.push('source.mjs: OBJECTS_SQL must be one SELECT');
   return problems;
 }
 
